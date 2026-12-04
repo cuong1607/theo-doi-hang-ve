@@ -17,6 +17,9 @@ import { getShopeeFlags, isLegacyShopeeApi, isLegacyShopeePage, legacyRedirectTa
 const PUBLIC_PATHS = [
   "/login",
   "/api/zalo/webhook", // Zalo OA webhook (exact path) — own X-ZEvent-Signature check (fail closed), off unless ZALO_CONVERSATION_ENABLED
+  "/apps/purchasing/manifest.webmanifest", // Phase 06: static PWA manifest (no private data)
+  "/apps/purchasing/sw.js", // Phase 06: scoped Purchasing PWA Service Worker (no private data)
+  "/apps/purchasing/offline.html", // Phase 06: static offline fallback page (no private data)
 ];
 const PUBLIC_PREFIXES = [
   "/api/cron/", // Vercel Cron — own CRON_SECRET check, no user session

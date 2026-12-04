@@ -5,8 +5,9 @@ import assert from "node:assert/strict";
 import { PERMISSIONS, hasPermission, isRole, type Permission, type Role } from "./permissions.ts";
 import { safeNextPath } from "./redirect.ts";
 
-// APP-SHELL-1: entering an app (navigation only); the system app stays admin-only.
-const APP_ENTRY: Permission[] = ["app:accounting", "app:shopee", "app:purchasing", "app:creative", "app:marketing"];
+// APP-SHELL-1: entering an app (navigation only); the system app stays admin-only,
+// and purchasing (Phase 02) is operators-only (admin + staff, hidden from viewer).
+const APP_ENTRY: Permission[] = ["app:accounting", "app:shopee", "app:creative", "app:marketing"];
 
 const EXPECTED: Record<Role, Permission[]> = {
   admin: Object.keys(PERMISSIONS) as Permission[],
@@ -22,6 +23,8 @@ const EXPECTED: Record<Role, Permission[]> = {
     "zalo_personal:connect",
     // PHASE 05 — Central AI System Assistant (each tool still needs its screen permission)
     "ai_system:use",
+    // PURCHASING Phase 02 — staff may view catalog and place calls (cannot manage/import)
+    "app:purchasing", "purchasing:view", "purchasing:call",
     ...APP_ENTRY,
   ],
   viewer: [
@@ -45,10 +48,30 @@ test("viewer is read-only: no create/edit/manage permission at all", () => {
   }
 });
 
-test("staff cannot manage users, notifications, integrations or master data", () => {
-  for (const p of ["user:manage", "notification:manage", "integration:manage", "product:manage", "supplier:manage"] as Permission[]) {
+test("staff cannot manage users, notifications, integrations, purchasing or master data", () => {
+  for (const p of [
+    "user:manage",
+    "notification:manage",
+    "integration:manage",
+    "product:manage",
+    "supplier:manage",
+    "purchasing:manage",
+    "purchasing:import",
+  ] as Permission[]) {
     assert.equal(hasPermission("staff", p), false, p);
   }
+});
+
+test("purchasing RBAC: admin full, staff view+call, viewer none", () => {
+  for (const p of ["app:purchasing", "purchasing:view", "purchasing:call", "purchasing:manage", "purchasing:import"] as Permission[]) {
+    assert.equal(hasPermission("admin", p), true, `admin ${p}`);
+    assert.equal(hasPermission("viewer", p), false, `viewer ${p}`);
+  }
+  assert.equal(hasPermission("staff", "app:purchasing"), true);
+  assert.equal(hasPermission("staff", "purchasing:view"), true);
+  assert.equal(hasPermission("staff", "purchasing:call"), true);
+  assert.equal(hasPermission("staff", "purchasing:manage"), false);
+  assert.equal(hasPermission("staff", "purchasing:import"), false);
 });
 
 test("no role / unknown role => nothing", () => {

@@ -78,12 +78,20 @@ export const PERMISSIONS = {
   // grant — the assistant never sees more than the user's own screens.
   "ai_system:use": OPERATORS,
 
+  // PURCHASING Phase 02: Gọi hàng (Admin Web + PWA Mobile).
+  // Admin manages catalog & import; Admin + Staff can view catalog & place calls.
+  // Viewer has no access to Purchasing by default.
+  "purchasing:view": OPERATORS,
+  "purchasing:call": OPERATORS,
+  "purchasing:manage": ADMIN,
+  "purchasing:import": ADMIN,
+
   // APP-SHELL-1: app-level access (which workspaces a role may enter). Navigation
   // only — every page inside still checks its own feature permission, and shop
   // scope is unchanged. Mapped so no existing role loses a screen it had.
   "app:accounting": ALL,
   "app:shopee": ALL, // = channel:view
-  "app:purchasing": ALL,
+  "app:purchasing": OPERATORS, // PURCHASING Phase 02 — admin & staff only; hidden from viewer
   "app:creative": ALL,
   "app:marketing": ALL,
   "app:system": ADMIN, // users + notification settings were admin-only already

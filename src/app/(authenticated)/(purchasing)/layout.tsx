@@ -1,6 +1,6 @@
-import { AppShell } from "@/components/app-shell/app-shell";
-
-// APP-SHELL-1: "Gọi hàng" — shell + landing only until the app is built.
-export default function PurchasingLayout({ children }: { children: React.ReactNode }) {
-  return <AppShell app="purchasing">{children}</AppShell>;
+// PHASE 06: Purchasing route group root.
+// Desktop admin routes live in `(desktop)` (AppShell with sidebar);
+// Mobile PWA route `/apps/purchasing/mobile` lives in `(mobile)` (PurchasingMobileShell, no desktop sidebar).
+export default function PurchasingRootLayout({ children }: { children: React.ReactNode }) {
+  return children;
 }

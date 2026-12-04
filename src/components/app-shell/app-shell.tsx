@@ -18,6 +18,7 @@ import { displayLogin } from "@/lib/auth/login-identifier";
 import { requireActiveUser } from "@/lib/auth/session";
 import { getShopeeFlags } from "@/lib/feature-flags";
 import { webAssistantAvailable } from "@/lib/product-analyst/access";
+import { isPurchasingEnabled } from "@/lib/purchasing/config";
 import { zaloAppVisible } from "@/lib/zalo-personal/dashboard/server";
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
 
@@ -37,7 +38,10 @@ export async function shellUser(): Promise<ShellUser> {
  */
 export async function appDataGates(): Promise<Partial<Record<AppId, boolean>>> {
   const { user, profile } = await requireActiveUser();
-  return { zalo: await zaloAppVisible(user.id, profile.role) };
+  return {
+    zalo: await zaloAppVisible(user.id, profile.role),
+    purchasing: isPurchasingEnabled(),
+  };
 }
 
 export async function AppShell({ app: appId, children }: { app: AppId; children: React.ReactNode }) {

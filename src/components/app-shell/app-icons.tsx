@@ -35,6 +35,7 @@ import {
   ShoppingBag,
   ShoppingCart,
   Siren,
+  Smartphone,
   Store,
   Target,
   TrendingUp,
@@ -100,6 +101,7 @@ export const NAV_ICONS: Record<NavIconName, LucideIcon> = {
   activity: Activity,
   send: Send,
   settings: Settings,
+  smartphone: Smartphone,
 };
 
 /** The app's icon on its two-hue gradient tile (needs a [data-app] ancestor). */

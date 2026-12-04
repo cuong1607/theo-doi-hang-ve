@@ -67,14 +67,17 @@ export const APP_REGISTRY: readonly AppDefinition[] = [
     routePrefixes: ["/apps/shopee", "/shopee/ads", "/shopee/product-analytics", "/settings/shopee", "/settings/zalo-agent"],
   },
   {
+    // PURCHASING Phase 02: Gọi hàng (Admin Web + PWA Mobile).
+    // Hidden unless PURCHASING_ENABLED is on (data gate passed via appDataGates)
+    // AND the user has app:purchasing (admin / staff; never viewer).
     id: "purchasing",
     name: "Gọi hàng",
     subtitle: "Purchasing",
-    description: "Kế hoạch nhập hàng, nhu cầu mua và nhà cung cấp.",
+    description: "Quản lý danh mục mẫu, kích thước và tạo text, ảnh gọi hàng.",
     icon: "shopping-cart",
     accent: "purchasing",
     href: "/apps/purchasing",
-    enabled: false,
+    enabled: true,
     permission: "app:purchasing",
     whenDenied: "hide",
     statusSource: null,

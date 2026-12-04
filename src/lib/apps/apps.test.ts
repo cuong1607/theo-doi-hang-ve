@@ -109,15 +109,43 @@ test("app access: no existing role loses a screen; system app is admin-only and 
   assert.equal(canAccessApp("viewer", "system"), false);
   assert.equal(canAccessApp(null, "accounting"), false, "no role → nothing");
 
-  // ZALO PERSONAL Phase 03: the shell always passes the data gate; without a connection / grant the app is hidden
-  const admin = hubApps("admin", { zalo: false });
-  assert.deepEqual(admin.map((a) => [a.id, a.access]), [["accounting", "open"], ["shopee", "open"], ["purchasing", "soon"], ["creative", "soon"], ["marketing", "soon"], ["system", "open"]]);
+  // ZALO PERSONAL Phase 03 & PURCHASING Phase 02: gated apps stay hidden when their gate is off
+  const admin = hubApps("admin", { zalo: false, purchasing: false });
+  assert.deepEqual(admin.map((a) => [a.id, a.access]), [["accounting", "open"], ["shopee", "open"], ["creative", "soon"], ["marketing", "soon"], ["system", "open"]]);
   for (const role of ["staff", "viewer"] as const) {
-    const apps = hubApps(role, { zalo: false });
+    const apps = hubApps(role, { zalo: false, purchasing: false });
     assert.ok(!apps.some((a) => a.id === "system"), `${role}: internal app hidden`);
     assert.equal(apps.filter((a) => a.access === "open").length, 2);
   }
   assert.deepEqual(hubApps(null).filter((a) => a.access === "open"), [], "no access → the hub's empty state");
+});
+
+test("PURCHASING Phase 02: admin & staff open when enabled; hidden when flag off; viewer never", () => {
+  assert.equal(canAccessApp("admin", "purchasing"), true);
+  assert.equal(canAccessApp("staff", "purchasing"), true);
+  assert.equal(canAccessApp("viewer", "purchasing"), false);
+  for (const role of ["admin", "staff"] as const) {
+    assert.equal(hubApps(role, { purchasing: true }).find((a) => a.id === "purchasing")?.access, "open", role);
+    assert.equal(hubApps(role, { purchasing: false }).some((a) => a.id === "purchasing"), false, `${role}: hidden when flag off`);
+  }
+  assert.equal(hubApps("viewer", { purchasing: true }).some((a) => a.id === "purchasing"), false, "flag never overrides viewer role");
+  assert.equal(appForPath("/apps/purchasing/groups"), "purchasing");
+  assert.equal(appForPath("/apps/purchasing/mobile"), "purchasing");
+
+  const adminNav = hrefsOf(visibleNav("purchasing", ctx({ role: "admin" })));
+  assert.deepEqual(adminNav, [
+    "/apps/purchasing",
+    "/apps/purchasing/call",
+    "/apps/purchasing/mobile",
+    "/apps/purchasing/groups",
+    "/apps/purchasing/catalog",
+    "/apps/purchasing/import",
+  ]);
+  const staffNav = hrefsOf(visibleNav("purchasing", ctx({ role: "staff" })));
+  assert.deepEqual(staffNav, ["/apps/purchasing", "/apps/purchasing/call", "/apps/purchasing/mobile"]);
+  assert.deepEqual(visibleNav("purchasing", ctx({ role: "viewer" })), []);
+  assert.equal(activeNavItemHref(visibleNav("purchasing", ctx()), "/apps/purchasing/mobile", ""), "/apps/purchasing/mobile");
+  assert.equal(activeNavItemHref(visibleNav("purchasing", ctx()), "/apps/purchasing/import", ""), "/apps/purchasing/import");
 });
 
 test("ZALO PERSONAL Phase 03: 'Trợ lý Zalo AI' needs the role AND the data gate; viewer never; old menus unchanged", () => {

@@ -15,7 +15,7 @@ export type NavIconName =
   | "megaphone" | "chart" | "siren" | "bot" | "store" | "heart-pulse"
   | "users" | "bell"
   | "clipboard" | "list-checks" | "lightbulb" | "image" | "video" | "library" | "layout-template" | "target" | "pen" | "calendar"
-  | "plug" | "messages" | "search" | "activity" | "send" | "settings";
+  | "plug" | "messages" | "search" | "activity" | "send" | "settings" | "smartphone";
 
 export interface NavItem {
   title: string;
@@ -99,14 +99,20 @@ export const APP_NAV: Record<AppId, NavGroup[]> = {
     },
   ],
   purchasing: [
-    { items: [{ title: "Tổng quan", href: "/apps/purchasing", icon: "dashboard" }] },
     {
-      label: "Sắp có",
+      label: "Gọi hàng",
       items: [
-        { title: "Kế hoạch mua", href: "/apps/purchasing/plan", icon: "clipboard", soon: true },
-        { title: "Nhu cầu nhập", href: "/apps/purchasing/demand", icon: "list-checks", soon: true },
-        { title: "Nhà cung cấp", href: "/apps/purchasing/suppliers", icon: "truck", soon: true },
-        { title: "Đề xuất đặt hàng", href: "/apps/purchasing/suggestions", icon: "lightbulb", soon: true },
+        { title: "Tổng quan", href: "/apps/purchasing", icon: "dashboard", permission: "purchasing:view" },
+        { title: "Tạo đơn gọi hàng", href: "/apps/purchasing/call", icon: "shopping-bag", permission: "purchasing:call" },
+        { title: "Bản di động (PWA)", href: "/apps/purchasing/mobile", icon: "smartphone", permission: "purchasing:call" },
+      ],
+    },
+    {
+      label: "Quản lý danh mục",
+      items: [
+        { title: "Nhóm & kích thước", href: "/apps/purchasing/groups", icon: "library", permission: "purchasing:manage" },
+        { title: "Danh mục mẫu", href: "/apps/purchasing/catalog", icon: "image", permission: "purchasing:manage" },
+        { title: "Import hàng loạt", href: "/apps/purchasing/import", icon: "package-plus", permission: "purchasing:import" },
       ],
     },
   ],

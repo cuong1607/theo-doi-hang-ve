@@ -45,3 +45,19 @@ export function canManageNotificationRecipients(role: Role): boolean {
 export function canManageUsers(role: Role): boolean {
   return hasPermission(role, "user:manage");
 }
+
+export function canViewPurchasing(role: Role): boolean {
+  return hasPermission(role, "purchasing:view");
+}
+
+export function canCallPurchasing(role: Role): boolean {
+  return hasPermission(role, "purchasing:call");
+}
+
+export function canManagePurchasing(role: Role): boolean {
+  return hasPermission(role, "purchasing:manage");
+}
+
+export function canImportPurchasing(role: Role): boolean {
+  return hasPermission(role, "purchasing:import");
+}

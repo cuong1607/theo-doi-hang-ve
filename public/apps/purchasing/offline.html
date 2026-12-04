@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#a82450" />
+    <title>Mất kết nối mạng | Gọi hàng</title>
+    <style>
+      :root {
+        color-scheme: light;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        min-height: 100dvh;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 24px;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        background: #fff9fa;
+        color: #24191c;
+      }
+      .card {
+        width: 100%;
+        max-width: 380px;
+        background: #ffffff;
+        border: 1px solid #ead8dd;
+        border-radius: 16px;
+        padding: 24px 20px;
+        text-align: center;
+        box-shadow: 0 8px 24px -16px rgba(168, 36, 80, 0.25);
+      }
+      .icon {
+        width: 56px;
+        height: 56px;
+        border-radius: 14px;
+        margin: 0 auto 14px;
+        display: block;
+      }
+      h1 {
+        margin: 0 0 8px;
+        font-size: 18px;
+        color: #5b1830;
+      }
+      p {
+        margin: 0 0 18px;
+        font-size: 14px;
+        line-height: 1.5;
+        color: #5c4950;
+      }
+      button {
+        width: 100%;
+        min-height: 44px;
+        border: none;
+        border-radius: 10px;
+        background: #a82450;
+        color: #ffffff;
+        font-size: 15px;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      button:active {
+        opacity: 0.9;
+      }
+    </style>
+  </head>
+  <body>
+    <main class="card">
+      <img src="/icons/purchasing/icon-192.png" alt="CONGTRANGBEDDING" class="icon" />
+      <h1>Không có kết nối mạng</h1>
+      <p>
+        Ứng dụng Gọi hàng cần kết nối internet để tải danh mục sản phẩm và tạo ảnh gọi hàng.
+        Vui lòng kiểm tra Wi-Fi hoặc 4G/5G rồi thử lại.
+      </p>
+      <button type="button" onclick="window.location.reload()">Thử tải lại</button>
+    </main>
+  </body>
+</html>
