@@ -10,8 +10,9 @@
 import "server-only";
 
 import { createAdminClient } from "@/lib/supabase/admin";
+import { isProductCallableWithoutSize } from "../catalog/sizeless";
 import { PURCHASING_MAX_ITEM_QUANTITY } from "../config";
-import type { CallItem, PurchasingRenderRequestItem } from "../types";
+import type { CallItem, ProductSizeMode, PurchasingRenderRequestItem } from "../types";
 import { buildNormalizedCallSnapshot, type NormalizedCallSnapshot } from "./normalize";
 
 export interface CallItemConflict {
@@ -61,9 +62,12 @@ async function resolveItemsAgainstCatalog(
   const variantIds = Array.from(
     new Set(merged.map((i) => i.variantId).filter((v): v is string => typeof v === "string" && v.length > 0))
   );
+  const sizelessProductIds = Array.from(
+    new Set(merged.filter((i) => i.variantId === null).map((i) => i.productId))
+  );
 
   const supabase = createAdminClient();
-  const [productsRes, variantsRes] = await Promise.all([
+  const [productsRes, variantsRes, sizelessVarCountsRes] = await Promise.all([
     supabase
       .from("purchasing_products")
       .select("id, group_id, name, normalized_name, image_path, sort_order, is_active, size_mode")
@@ -74,23 +78,48 @@ async function resolveItemsAgainstCatalog(
           .select("id, product_id, size, display_size, sort_order, is_active")
           .in("id", variantIds)
       : Promise.resolve({ data: [], error: null }),
+    sizelessProductIds.length > 0
+      ? supabase
+          .from("purchasing_variants")
+          .select("product_id, is_active")
+          .in("product_id", sizelessProductIds)
+      : Promise.resolve({ data: [], error: null }),
   ]);
 
   if (productsRes.error) throw new Error(`Lỗi truy vấn sản phẩm: ${productsRes.error.message}`);
   if (variantsRes.error) throw new Error(`Lỗi truy vấn kích thước: ${variantsRes.error.message}`);
+  if (sizelessVarCountsRes.error) throw new Error(`Lỗi kiểm tra kích thước sản phẩm: ${sizelessVarCountsRes.error.message}`);
 
   const products = productsRes.data ?? [];
   const groupIds = Array.from(new Set(products.map((p) => p.group_id)));
 
-  const groupsRes =
+  const [groupsRes, groupSizesRes] = await Promise.all([
     groupIds.length > 0
-      ? await supabase
+      ? supabase
           .from("purchasing_groups")
           .select("id, code, sort_order, is_active")
           .in("id", groupIds)
-      : { data: [], error: null };
+      : Promise.resolve({ data: [], error: null }),
+    sizelessProductIds.length > 0 && groupIds.length > 0
+      ? supabase
+          .from("purchasing_group_sizes")
+          .select("group_id")
+          .in("group_id", groupIds)
+          .eq("is_active", true)
+      : Promise.resolve({ data: [], error: null }),
+  ]);
 
   if (groupsRes.error) throw new Error(`Lỗi truy vấn nhóm sản phẩm: ${groupsRes.error.message}`);
+  if (groupSizesRes.error) throw new Error(`Lỗi truy vấn kích thước nhóm: ${groupSizesRes.error.message}`);
+
+  const sizelessVarCounts = new Map<string, { total: number; active: number }>();
+  for (const row of sizelessVarCountsRes.data ?? []) {
+    const c = sizelessVarCounts.get(row.product_id) ?? { total: 0, active: 0 };
+    c.total += 1;
+    if (row.is_active) c.active += 1;
+    sizelessVarCounts.set(row.product_id, c);
+  }
+  const groupsWithActiveSizes = new Set((groupSizesRes.data ?? []).map((s) => s.group_id));
 
   const productMap = new Map(products.map((p) => [p.id, p]));
   const variantMap = new Map((variantsRes.data ?? []).map((v) => [v.id, v]));
@@ -128,9 +157,20 @@ async function resolveItemsAgainstCatalog(
       continue;
     }
 
-    // PHASE 07.1: Strict sizeless (`size_mode === "none"`) validation
+    // PHASE 07.1: Strict sizeless validation using shared classifier
+    const resolvedSizeMode: ProductSizeMode =
+      prod.size_mode === "inherit" || prod.size_mode === "none" ? prod.size_mode : "custom";
+
     if (req.variantId === null) {
-      if (prod.size_mode !== "none") {
+      const counts = sizelessVarCounts.get(prod.id) ?? { total: 0, active: 0 };
+      const allowedWithoutSize = isProductCallableWithoutSize({
+        sizeMode: resolvedSizeMode,
+        totalVariantCount: counts.total,
+        activeVariantCount: counts.active,
+        groupHasActiveDefaultSizes: groupsWithActiveSizes.has(prod.group_id),
+      });
+
+      if (!allowedWithoutSize) {
         conflicts.push({
           productId: req.productId,
           variantId: null,

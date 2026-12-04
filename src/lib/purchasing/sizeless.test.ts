@@ -10,6 +10,7 @@ import sharp from "sharp";
 import { Resvg } from "@resvg/resvg-js";
 
 import { addItem, getCartSummary, groupCartForDisplay, updateQuantity } from "./cart/index.ts";
+import { isProductCallableWithoutSize } from "./catalog/sizeless.ts";
 import { planGroupSizeSync, type SyncGroupSizeTemplate, type SyncTargetProduct } from "./catalog/size-sync-planner.ts";
 import { buildNormalizedCallSnapshot } from "./calling-engine/normalize.ts";
 import { buildOverlayLayout } from "./image-generator/overlay.ts";
@@ -201,4 +202,72 @@ test("Test 07 — Group Size Synchronization: inherit cập nhật, custom giữ
   });
   assert.equal(previewAll.items.find((i) => i.productId === "p-none")?.inScope, false);
   assert.equal(previewAll.items.find((i) => i.productId === "p-none")?.toCreate.length, 0);
+});
+
+test("Hotfix 07.1 — isProductCallableWithoutSize distinguishes BEPSILI-Caro màu vs inactive variants vs unsynced inherit", () => {
+  // 1. Legacy BEPSILI - Caro màu (sizeMode='custom' from 00084, 0 variants ever created) -> TRUE without manual edit!
+  assert.equal(
+    isProductCallableWithoutSize({
+      sizeMode: "custom",
+      totalVariantCount: 0,
+      activeVariantCount: 0,
+      groupHasActiveDefaultSizes: false,
+    }),
+    true
+  );
+
+  // 2. Explicit sizeMode='none' -> TRUE
+  assert.equal(
+    isProductCallableWithoutSize({
+      sizeMode: "none",
+      totalVariantCount: 0,
+      activeVariantCount: 0,
+      groupHasActiveDefaultSizes: true,
+    }),
+    true
+  );
+
+  // 3. Sized product (ARAP - 02, 7 active variants) -> FALSE
+  assert.equal(
+    isProductCallableWithoutSize({
+      sizeMode: "inherit",
+      totalVariantCount: 7,
+      activeVariantCount: 7,
+      groupHasActiveDefaultSizes: true,
+    }),
+    false
+  );
+
+  // 4. Sized product with ALL variants manually set inactive -> FALSE (never bypass!)
+  assert.equal(
+    isProductCallableWithoutSize({
+      sizeMode: "custom",
+      totalVariantCount: 3,
+      activeVariantCount: 0,
+      groupHasActiveDefaultSizes: true,
+    }),
+    false
+  );
+
+  // 5. Unsynced inherit product in a group that HAS active default sizes -> FALSE (must sync!)
+  assert.equal(
+    isProductCallableWithoutSize({
+      sizeMode: "inherit",
+      totalVariantCount: 0,
+      activeVariantCount: 0,
+      groupHasActiveDefaultSizes: true,
+    }),
+    false
+  );
+
+  // 6. Inherit product in a group with 0 default sizes & 0 variants -> TRUE
+  assert.equal(
+    isProductCallableWithoutSize({
+      sizeMode: "inherit",
+      totalVariantCount: 0,
+      activeVariantCount: 0,
+      groupHasActiveDefaultSizes: false,
+    }),
+    true
+  );
 });

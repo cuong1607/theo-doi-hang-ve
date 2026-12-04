@@ -23,11 +23,11 @@ export function VariantPickerDialog({
   onClose: () => void;
   onAddItems: (items: CallItem[]) => boolean | void;
 }) {
-  const isSizeless = product?.sizeMode === "none";
+  const isSizeless = Boolean(product?.allowOrderWithoutSize);
   const [sizelessQty, setSizelessQty] = useState(0);
   const [quantities, setQuantities] = useState<Record<string, number>>(() => {
     const init: Record<string, number> = {};
-    if (product && product.sizeMode !== "none") {
+    if (product && !product.allowOrderWithoutSize) {
       for (const v of product.variants) {
         if (v.isActive) init[v.id] = 0;
       }
@@ -37,7 +37,7 @@ export function VariantPickerDialog({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const activeVariants = useMemo(
-    () => (product && product.sizeMode !== "none" ? product.variants.filter((v) => v.isActive) : []),
+    () => (product && !product.allowOrderWithoutSize ? product.variants.filter((v) => v.isActive) : []),
     [product]
   );
 

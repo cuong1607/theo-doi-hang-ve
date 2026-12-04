@@ -10,6 +10,7 @@ import "server-only";
 import { createAdminClient } from "@/lib/supabase/admin";
 import type { GroupSizeTemplate, ProductGroup, ProductVariant, PurchasingProduct } from "../types";
 import { normalizePatternName } from "./normalizers";
+import { isProductCallableWithoutSize } from "./sizeless";
 
 function parseSizeMode(raw: unknown): "inherit" | "custom" | "none" {
   if (raw === "inherit" || raw === "none") return raw;
@@ -30,6 +31,8 @@ export interface PurchasingProductView extends PurchasingProduct {
   groupName: string;
   groupIsActive: boolean;
   variants: ProductVariant[];
+  /** True iff this product may be ordered directly by quantity without selecting a size. */
+  allowOrderWithoutSize: boolean;
   thumbnailUrl: string | null;
   originalUrl: string | null;
 }
@@ -188,8 +191,9 @@ export async function listPurchasingProducts(params: ListProductsParams = {}): P
   const page = Math.max(1, Math.floor(params.page ?? 1));
   const pageSize = Math.min(100, Math.max(1, Math.floor(params.pageSize ?? 24)));
 
-  const [groupsRes, productsRes] = await Promise.all([
+  const [groupsRes, groupSizesRes, productsRes] = await Promise.all([
     supabase.from("purchasing_groups").select("id, code, name, sort_order, is_active"),
+    supabase.from("purchasing_group_sizes").select("group_id").eq("is_active", true),
     (() => {
       let q = supabase
         .from("purchasing_products")
@@ -203,22 +207,30 @@ export async function listPurchasingProducts(params: ListProductsParams = {}): P
 
   if (productsRes.error) throw new Error(`Lỗi tải danh mục mẫu: ${productsRes.error.message}`);
 
-  // Fetch variants chunked by product_id so we NEVER hit PostgREST's 1,000-row cap
+  const groupsWithActiveSizes = new Set((groupSizesRes.data ?? []).map((s) => s.group_id));
+
+  // Fetch ALL variants (active + inactive) chunked by product_id so we NEVER hit PostgREST's 1,000-row cap
+  // AND can accurately distinguish "0 variants ever" vs "all variants manually inactive".
   const allProductIds = (productsRes.data ?? []).map((p) => p.id);
   const variantsByProduct = new Map<string, ProductVariant[]>();
+  const variantCountsByProduct = new Map<string, { total: number; active: number }>();
   const CHUNK = 100;
   for (let i = 0; i < allProductIds.length; i += CHUNK) {
     const slice = allProductIds.slice(i, i + CHUNK);
-    let vq = supabase
+    const { data: vRows, error: vErr } = await supabase
       .from("purchasing_variants")
       .select("id, product_id, size, display_size, sort_order, is_active, created_at, updated_at")
       .in("product_id", slice)
       .order("sort_order", { ascending: true })
       .order("size", { ascending: true });
-    if (!allowInactive) vq = vq.eq("is_active", true);
-    const { data: vRows, error: vErr } = await vq;
     if (vErr) throw new Error(`Lỗi tải kích thước mẫu: ${vErr.message}`);
     for (const v of vRows ?? []) {
+      const cnt = variantCountsByProduct.get(v.product_id) ?? { total: 0, active: 0 };
+      cnt.total += 1;
+      if (v.is_active) cnt.active += 1;
+      variantCountsByProduct.set(v.product_id, cnt);
+
+      if (!allowInactive && !v.is_active) continue;
       const list = variantsByProduct.get(v.product_id) ?? [];
       list.push({
         id: v.id,
@@ -262,6 +274,9 @@ export async function listPurchasingProducts(params: ListProductsParams = {}): P
       }
     }
 
+    const resolvedSizeMode = parseSizeMode(p.size_mode);
+    const vCounts = variantCountsByProduct.get(p.id) ?? { total: 0, active: 0 };
+
     filtered.push({
       id: p.id,
       groupId: p.group_id,
@@ -280,7 +295,13 @@ export async function listPurchasingProducts(params: ListProductsParams = {}): P
       originalUrl: p.image_path ? buildAssetProxyUrl(p.id, "original", p.updated_at) : null,
       sortOrder: p.sort_order,
       isActive: p.is_active,
-      sizeMode: parseSizeMode(p.size_mode),
+      sizeMode: resolvedSizeMode,
+      allowOrderWithoutSize: isProductCallableWithoutSize({
+        sizeMode: resolvedSizeMode,
+        totalVariantCount: vCounts.total,
+        activeVariantCount: vCounts.active,
+        groupHasActiveDefaultSizes: groupsWithActiveSizes.has(p.group_id),
+      }),
       variants,
       createdAt: p.created_at,
       updatedAt: p.updated_at,
@@ -333,8 +354,13 @@ export async function getPurchasingProductById(
   if (error || !p) return null;
   if (!allowInactive && !p.is_active) return null;
 
-  const [grpRes, varRes] = await Promise.all([
+  const [grpRes, grpSizeRes, varRes] = await Promise.all([
     supabase.from("purchasing_groups").select("id, code, name, is_active").eq("id", p.group_id).maybeSingle(),
+    supabase
+      .from("purchasing_group_sizes")
+      .select("id", { count: "exact", head: true })
+      .eq("group_id", p.group_id)
+      .eq("is_active", true),
     supabase
       .from("purchasing_variants")
       .select("id, product_id, size, display_size, sort_order, is_active, created_at, updated_at")
@@ -347,7 +373,12 @@ export async function getPurchasingProductById(
   if (!grp) return null;
   if (!allowInactive && !grp.is_active) return null;
 
-  const variants: ProductVariant[] = (varRes.data ?? [])
+  const allVars = varRes.data ?? [];
+  const totalVariantCount = allVars.length;
+  const activeVariantCount = allVars.filter((v) => v.is_active).length;
+  const resolvedSizeMode = parseSizeMode(p.size_mode);
+
+  const variants: ProductVariant[] = allVars
     .filter((v) => (allowInactive ? true : v.is_active))
     .map((v) => ({
       id: v.id,
@@ -378,7 +409,13 @@ export async function getPurchasingProductById(
     originalUrl: p.image_path ? buildAssetProxyUrl(p.id, "original", p.updated_at) : null,
     sortOrder: p.sort_order,
     isActive: p.is_active,
-    sizeMode: parseSizeMode(p.size_mode),
+    sizeMode: resolvedSizeMode,
+    allowOrderWithoutSize: isProductCallableWithoutSize({
+      sizeMode: resolvedSizeMode,
+      totalVariantCount,
+      activeVariantCount,
+      groupHasActiveDefaultSizes: (grpSizeRes.count ?? 0) > 0,
+    }),
     variants,
     createdAt: p.created_at,
     updatedAt: p.updated_at,
