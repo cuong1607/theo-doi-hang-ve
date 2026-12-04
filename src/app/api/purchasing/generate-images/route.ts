@@ -21,7 +21,7 @@ const generateSingleImageSchema = z.object({
     .array(
       z.object({
         productId: uuidSchema,
-        variantId: uuidSchema,
+        variantId: uuidSchema.nullable(),
         quantity: z.number().int().min(1).max(PURCHASING_MAX_ITEM_QUANTITY),
       })
     )
@@ -109,7 +109,7 @@ export async function POST(req: NextRequest) {
   }
 
   // Snapshot sync verification: if catalog/sizes changed since text was generated, refuse silently rendering stale data
-  if (parsed.data.expectedSizeSummary && parsed.data.expectedSizeSummary !== job.sizeSummary) {
+  if (parsed.data.expectedSizeSummary !== undefined && parsed.data.expectedSizeSummary !== job.sizeSummary) {
     return NextResponse.json(
       {
         success: false,

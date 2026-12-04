@@ -23,6 +23,7 @@ import {
 
 import type { PurchasingGroupWithDetails, PurchasingProductView } from "@/lib/purchasing/catalog/queries";
 import { normalizeSize, parseSizesInput } from "@/lib/purchasing/catalog/normalizers";
+import type { ProductSizeMode } from "@/lib/purchasing/types";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -92,6 +93,7 @@ export function PurchasingCatalogManager({
   const [formName, setFormName] = useState("");
   const [formSortOrder, setFormSortOrder] = useState("0");
   const [formIsActive, setFormIsActive] = useState(true);
+  const [formSizeMode, setFormSizeMode] = useState<ProductSizeMode>("inherit");
   const [formVariants, setFormVariants] = useState<VariantDraft[]>([]);
   const [newSize, setNewSize] = useState("");
   const [newDisplaySize, setNewDisplaySize] = useState("");
@@ -183,16 +185,20 @@ export function PurchasingCatalogManager({
 
   function openCreateDialog() {
     const defaultGid = groupId || groups[0]?.id || "";
+    const grp = groups.find((x) => x.id === defaultGid);
+    const hasDefaults = Boolean(grp && grp.defaultSizes.some((s) => s.isActive));
     setEditing(null);
     setFormGroupId(defaultGid);
     setFormName("");
     setFormSortOrder("0");
     setFormIsActive(true);
+    setFormSizeMode(hasDefaults ? "inherit" : "none");
     setNewSize("");
     setNewDisplaySize("");
     setSaveError(null);
     selectFile(null);
-    applyGroupDefaultsToForm(defaultGid);
+    if (hasDefaults) applyGroupDefaultsToForm(defaultGid);
+    else setFormVariants([]);
     setDialogOpen(true);
   }
 
@@ -202,6 +208,7 @@ export function PurchasingCatalogManager({
     setFormName(p.name);
     setFormSortOrder(String(p.sortOrder));
     setFormIsActive(p.isActive);
+    setFormSizeMode(p.sizeMode);
     setFormVariants(
       p.variants.map((v) => ({
         size: v.size,
@@ -248,8 +255,9 @@ export function PurchasingCatalogManager({
       fd.set("name", formName.trim());
       fd.set("sortOrder", String(Number(formSortOrder) || 0));
       fd.set("isActive", String(formIsActive));
-      fd.set("useGroupDefaultSizes", "false");
-      fd.set("sizesJson", JSON.stringify(formVariants));
+      fd.set("sizeMode", formSizeMode);
+      fd.set("useGroupDefaultSizes", String(formSizeMode === "inherit"));
+      fd.set("sizesJson", JSON.stringify(formSizeMode === "none" ? [] : formVariants));
       if (selectedFile) fd.set("image", selectedFile);
 
       const url = editing ? `/api/purchasing/products/${editing.id}` : "/api/purchasing/products";
@@ -863,86 +871,130 @@ export function PurchasingCatalogManager({
               </div>
             </div>
 
-            {/* Per-product sizes */}
-            <div className="space-y-2 rounded-lg border p-3">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-medium">Kích thước của mẫu ({formVariants.length})</span>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  className="h-7 text-xs"
-                  onClick={() => applyGroupDefaultsToForm(formGroupId)}
-                >
-                  Nạp size mặc định nhóm
-                </Button>
-              </div>
-              <div className="flex gap-2">
-                <Input
-                  className="h-8 flex-1 text-xs"
-                  placeholder="Size (VD: 60x90)"
-                  value={newSize}
-                  onChange={(e) => setNewSize(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") {
-                      e.preventDefault();
-                      addVariantToForm();
-                    }
-                  }}
-                />
-                <Input
-                  className="h-8 flex-1 text-xs"
-                  placeholder="Nhãn hiển thị (tùy chọn)"
-                  value={newDisplaySize}
-                  onChange={(e) => setNewDisplaySize(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") {
-                      e.preventDefault();
-                      addVariantToForm();
-                    }
-                  }}
-                />
-                <Button type="button" size="sm" variant="secondary" className="h-8" onClick={addVariantToForm}>
-                  Thêm
-                </Button>
-              </div>
-              <div className="max-h-40 space-y-1.5 overflow-y-auto">
-                {formVariants.map((v, idx) => (
-                  <div key={v.size} className="flex items-center gap-2 rounded border px-2 py-1 text-xs">
-                    <span className="w-20 font-mono font-medium">{v.size}</span>
-                    <Input
-                      className="h-7 flex-1 text-xs"
-                      value={v.displaySize}
-                      onChange={(e) =>
-                        setFormVariants((prev) =>
-                          prev.map((x, i) => (i === idx ? { ...x, displaySize: e.target.value } : x))
-                        )
-                      }
+            {/* Size Mode + Per-product sizes (PHASE 07.1) */}
+            <div className="space-y-2.5 rounded-lg border p-3">
+              <div className="space-y-1.5">
+                <span className="text-xs font-medium">Chế độ kích thước</span>
+                <div className="flex flex-wrap gap-3 text-xs">
+                  <label className="flex cursor-pointer items-center gap-1.5">
+                    <input
+                      type="radio"
+                      name="productSizeMode"
+                      checked={formSizeMode === "inherit"}
+                      onChange={() => {
+                        setFormSizeMode("inherit");
+                        applyGroupDefaultsToForm(formGroupId);
+                      }}
                     />
+                    <span>Kế thừa kích thước nhóm</span>
+                  </label>
+                  <label className="flex cursor-pointer items-center gap-1.5">
+                    <input
+                      type="radio"
+                      name="productSizeMode"
+                      checked={formSizeMode === "custom"}
+                      onChange={() => setFormSizeMode("custom")}
+                    />
+                    <span>Kích thước tùy chỉnh</span>
+                  </label>
+                  <label className="flex cursor-pointer items-center gap-1.5">
+                    <input
+                      type="radio"
+                      name="productSizeMode"
+                      checked={formSizeMode === "none"}
+                      onChange={() => setFormSizeMode("none")}
+                    />
+                    <span>Không có kích thước</span>
+                  </label>
+                </div>
+              </div>
+
+              {formSizeMode === "none" ? (
+                <p className="rounded-md bg-muted/40 px-2.5 py-2 text-xs text-muted-foreground">
+                  Sản phẩm này <strong>không có kích thước</strong>. Khi gọi hàng, nhân viên sẽ nhập trực tiếp số lượng mà không cần chọn size (không tạo size giả).
+                </p>
+              ) : (
+                <>
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-medium">Kích thước của mẫu ({formVariants.length})</span>
                     <Button
                       type="button"
                       variant="ghost"
-                      size="icon-sm"
-                      onClick={() =>
-                        setFormVariants((prev) =>
-                          prev.map((x, i) => (i === idx ? { ...x, isActive: !x.isActive } : x))
-                        )
-                      }
-                      title={v.isActive ? "Đang bật" : "Đang ẩn"}
+                      size="sm"
+                      className="h-7 text-xs"
+                      onClick={() => applyGroupDefaultsToForm(formGroupId)}
                     >
-                      {v.isActive ? <Eye className="size-3.5" /> : <EyeOff className="size-3.5 text-muted-foreground" />}
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon-sm"
-                      onClick={() => setFormVariants((prev) => prev.filter((_, i) => i !== idx))}
-                    >
-                      <Trash2 className="size-3.5 text-destructive" />
+                      Nạp size mặc định nhóm
                     </Button>
                   </div>
-                ))}
-              </div>
+                  <div className="flex gap-2">
+                    <Input
+                      className="h-8 flex-1 text-xs"
+                      placeholder="Size (VD: 60x90)"
+                      value={newSize}
+                      onChange={(e) => setNewSize(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          e.preventDefault();
+                          addVariantToForm();
+                        }
+                      }}
+                    />
+                    <Input
+                      className="h-8 flex-1 text-xs"
+                      placeholder="Nhãn hiển thị (tùy chọn)"
+                      value={newDisplaySize}
+                      onChange={(e) => setNewDisplaySize(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          e.preventDefault();
+                          addVariantToForm();
+                        }
+                      }}
+                    />
+                    <Button type="button" size="sm" variant="secondary" className="h-8" onClick={addVariantToForm}>
+                      Thêm
+                    </Button>
+                  </div>
+                  <div className="max-h-40 space-y-1.5 overflow-y-auto">
+                    {formVariants.map((v, idx) => (
+                      <div key={v.size} className="flex items-center gap-2 rounded border px-2 py-1 text-xs">
+                        <span className="w-20 font-mono font-medium">{v.size}</span>
+                        <Input
+                          className="h-7 flex-1 text-xs"
+                          value={v.displaySize}
+                          onChange={(e) =>
+                            setFormVariants((prev) =>
+                              prev.map((x, i) => (i === idx ? { ...x, displaySize: e.target.value } : x))
+                            )
+                          }
+                        />
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon-sm"
+                          onClick={() =>
+                            setFormVariants((prev) =>
+                              prev.map((x, i) => (i === idx ? { ...x, isActive: !x.isActive } : x))
+                            )
+                          }
+                          title={v.isActive ? "Đang bật" : "Đang ẩn"}
+                        >
+                          {v.isActive ? <Eye className="size-3.5" /> : <EyeOff className="size-3.5 text-muted-foreground" />}
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon-sm"
+                          onClick={() => setFormVariants((prev) => prev.filter((_, i) => i !== idx))}
+                        >
+                          <Trash2 className="size-3.5 text-destructive" />
+                        </Button>
+                      </div>
+                    ))}
+                  </div>
+                </>
+              )}
             </div>
 
             {saveError && (

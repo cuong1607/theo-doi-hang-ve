@@ -37,15 +37,35 @@ export function formatCallText(items: readonly CallItem[]): string {
 
   type PatternBucket = { name: string; sortOrder: number; quantity: number };
   type SizeBucket = { size: string; sortOrder: number; patterns: Map<string, PatternBucket> };
-  type GroupBucket = { code: string; sortOrder: number; sizes: Map<string, SizeBucket> };
+  type GroupBucket = {
+    code: string;
+    sortOrder: number;
+    sizes: Map<string, SizeBucket>;
+    sizelessPatterns: Map<string, PatternBucket>;
+  };
 
   const groups = new Map<string, GroupBucket>();
 
   for (const item of merged) {
     let g = groups.get(item.groupCode);
     if (!g) {
-      g = { code: item.groupCode, sortOrder: item.groupSortOrder, sizes: new Map() };
+      g = { code: item.groupCode, sortOrder: item.groupSortOrder, sizes: new Map(), sizelessPatterns: new Map() };
       groups.set(item.groupCode, g);
+    }
+
+    const isSizeless = item.variantId === null || item.size.trim() === "";
+    if (isSizeless) {
+      const existing = g.sizelessPatterns.get(item.productId);
+      if (existing) {
+        existing.quantity += item.quantity;
+      } else {
+        g.sizelessPatterns.set(item.productId, {
+          name: item.productName.trim(),
+          sortOrder: item.productSortOrder,
+          quantity: item.quantity,
+        });
+      }
+      continue;
     }
 
     let s = g.sizes.get(item.size);
@@ -85,6 +105,12 @@ export function formatCallText(items: readonly CallItem[]): string {
       const sortedPatterns = Array.from(sizeBucket.patterns.values()).sort(comparePatternName);
       const formatted = sortedPatterns.map((p) => (p.quantity > 1 ? `${p.name} (${p.quantity})` : p.name));
       lines.push(`${sizeBucket.size}: ${formatted.join(", ")}`);
+    }
+
+    if (group.sizelessPatterns.size > 0) {
+      const sortedSizeless = Array.from(group.sizelessPatterns.values()).sort(comparePatternName);
+      const formatted = sortedSizeless.map((p) => (p.quantity > 1 ? `${p.name} (${p.quantity})` : p.name));
+      lines.push(formatted.join(", "));
     }
 
     blocks.push(lines.join("\n"));

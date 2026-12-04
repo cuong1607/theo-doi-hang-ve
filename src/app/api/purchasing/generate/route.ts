@@ -16,7 +16,7 @@ const generateRequestSchema = z.object({
     .array(
       z.object({
         productId: uuidSchema,
-        variantId: uuidSchema,
+        variantId: uuidSchema.nullable(),
         quantity: z
           .number()
           .int("Số lượng phải là số nguyên.")

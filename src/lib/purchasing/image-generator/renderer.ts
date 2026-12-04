@@ -105,6 +105,28 @@ export async function renderCallImage(
     throw new ImageRenderError("image_too_large", "Độ phân giải ảnh vượt quá giới hạn 40MP.", 422);
   }
 
+  // PHASE 07.1: Sizeless product with quantity === 1 -> clean JPEG from original without text overlay
+  if (sizeSummary.trim() === "") {
+    try {
+      const outputBuffer = await sharp(sourceBuffer, { limitInputPixels: MAX_INPUT_PIXELS })
+        .rotate()
+        .flatten({ background: "#ffffff" })
+        .jpeg({ quality: 90 })
+        .toBuffer();
+
+      return {
+        buffer: outputBuffer,
+        width: imgWidth,
+        height: imgHeight,
+        bytes: outputBuffer.byteLength,
+        fontSize: 0,
+        lines: [],
+      };
+    } catch {
+      throw new ImageRenderError("render_error", "Lỗi xuất ảnh JPEG từ ảnh gốc.", 500);
+    }
+  }
+
   const layout = buildOverlayLayout(sizeSummary, imgWidth, imgHeight);
 
   let overlayPng: Buffer;

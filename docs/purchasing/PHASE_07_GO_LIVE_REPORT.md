@@ -107,3 +107,11 @@ Chi tiết đầy đủ tại `docs/purchasing/CATALOG_INTEGRITY_REPORT.md`.
 - Hướng dẫn sử dụng cho Admin: `docs/purchasing/ADMIN_USER_GUIDE.md`
 - Hướng dẫn sử dụng PWA cho Nhân viên: `docs/purchasing/PWA_USER_GUIDE.md`
 - Báo cáo QA & Go-Live tổng thể: `docs/purchasing/PHASE_07_GO_LIVE_REPORT.md`
+- Báo cáo hỗ trợ sản phẩm không có kích thước (Phase 07.1): `docs/purchasing/PHASE_07_1_SIZELESS_PRODUCTS_REPORT.md`
+
+### Cập nhật Acceptance Criteria (Phase 07.1 — Sản phẩm không có kích thước)
+- [x] Sản phẩm chế độ `size_mode = 'none'` cho phép nhập trực tiếp số lượng, thêm vào giỏ, cộng dồn, giỏ hỗn hợp (có size + không size) trên cả Desktop và PWA.
+- [x] Server từ chối `variantId: null` đối với sản phẩm có size (kể cả khi toàn bộ variants đang bị ẩn).
+- [x] Text Generator định dạng `BEP\n01 (3), 02` (không `null`/`N/A`/`Freesize`/dấu `:` thừa) và gom dòng không size ngay dưới các dòng có size trong cùng nhóm.
+- [x] Image Generator xuất JPEG sạch không chèn chữ khi `quantity = 1` và chèn `(N)` khi `quantity > 1`; tải lẻ, ZIP và Web Share hoạt động đồng nhất.
+- [x] Group Size Synchronization không tự phát sinh size cho sản phẩm `none`.

@@ -56,7 +56,7 @@ export async function PATCH(
     let name: string | undefined;
     let sortOrder: number | undefined;
     let isActive: boolean | undefined;
-    let sizeMode: "inherit" | "custom" | undefined;
+    let sizeMode: "inherit" | "custom" | "none" | undefined;
     let sizes: SizeInput[] | undefined;
     let imageBuffer: Buffer | null = null;
 
@@ -68,7 +68,7 @@ export async function PATCH(
       if (form.has("isActive")) isActive = form.get("isActive") === "true";
       if (form.has("sizeMode")) {
         const sm = String(form.get("sizeMode"));
-        if (sm === "inherit" || sm === "custom") sizeMode = sm;
+        if (sm === "inherit" || sm === "custom" || sm === "none") sizeMode = sm;
       }
 
       const sizesRaw = form.get("sizesJson");
@@ -90,7 +90,7 @@ export async function PATCH(
       if (body.name !== undefined) name = String(body.name).trim();
       if (body.sortOrder !== undefined) sortOrder = Number(body.sortOrder) || 0;
       if (body.isActive !== undefined) isActive = Boolean(body.isActive);
-      if (body.sizeMode === "inherit" || body.sizeMode === "custom") sizeMode = body.sizeMode;
+      if (body.sizeMode === "inherit" || body.sizeMode === "custom" || body.sizeMode === "none") sizeMode = body.sizeMode;
       if (body.sizes !== undefined) {
         const parsedSizes = z.array(sizeItemSchema).max(50).safeParse(body.sizes);
         if (!parsedSizes.success) {

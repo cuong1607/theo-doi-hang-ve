@@ -54,6 +54,7 @@ export function aggregateCallItemsForImages(items: readonly CallItem[]): Aggrega
       productSortOrder: number;
       imagePath: string | null;
       sizes: Map<string, AggregatedCallSize>;
+      sizelessQuantity: number;
     }
   >();
 
@@ -70,21 +71,26 @@ export function aggregateCallItemsForImages(items: readonly CallItem[]): Aggrega
         productSortOrder: item.productSortOrder,
         imagePath: item.imagePath,
         sizes: new Map(),
+        sizelessQuantity: 0,
       };
       byProduct.set(item.productId, entry);
     }
 
-    const existingSize = entry.sizes.get(item.variantId);
-    if (existingSize) {
-      existingSize.quantity += item.quantity;
+    if (item.variantId === null || item.size.trim() === "") {
+      entry.sizelessQuantity += item.quantity;
     } else {
-      entry.sizes.set(item.variantId, {
-        variantId: item.variantId,
-        size: item.size,
-        displaySize: item.displaySize,
-        sizeSortOrder: item.sizeSortOrder,
-        quantity: item.quantity,
-      });
+      const existingSize = entry.sizes.get(item.variantId);
+      if (existingSize) {
+        existingSize.quantity += item.quantity;
+      } else {
+        entry.sizes.set(item.variantId, {
+          variantId: item.variantId,
+          size: item.size,
+          displaySize: item.displaySize,
+          sizeSortOrder: item.sizeSortOrder,
+          quantity: item.quantity,
+        });
+      }
     }
   }
 
@@ -100,6 +106,16 @@ export function aggregateCallItemsForImages(items: readonly CallItem[]): Aggrega
       const sizes = Array.from(entry.sizes.values()).sort((a, b) =>
         compareSizeValues({ size: a.size, sortOrder: a.sizeSortOrder }, { size: b.size, sortOrder: b.sizeSortOrder })
       );
+      const isSizeless = sizes.length === 0;
+      const totalQuantity = isSizeless
+        ? entry.sizelessQuantity
+        : sizes.reduce((sum, s) => sum + s.quantity, 0);
+      const sizeSummary = isSizeless
+        ? totalQuantity > 1
+          ? `(${totalQuantity})`
+          : ""
+        : buildImageSizeSummary(sizes);
+
       return {
         groupId: entry.groupId,
         groupCode: entry.groupCode,
@@ -110,7 +126,8 @@ export function aggregateCallItemsForImages(items: readonly CallItem[]): Aggrega
         productSortOrder: entry.productSortOrder,
         imagePath: entry.imagePath,
         sizes,
-        sizeSummary: buildImageSizeSummary(sizes),
+        quantity: totalQuantity,
+        sizeSummary,
         fileName: buildSafeOutputFileName(entry.groupCode, entry.productName, entry.productId),
       };
     });
@@ -128,6 +145,7 @@ export interface PublicImageJobSummary {
     displaySize: string;
     quantity: number;
   }>;
+  quantity: number;
   sizeSummary: string;
   fileName: string;
 }
@@ -144,6 +162,7 @@ export function toPublicImageJob(job: AggregatedCallItem): PublicImageJobSummary
       displaySize: s.displaySize,
       quantity: s.quantity,
     })),
+    quantity: job.quantity,
     sizeSummary: job.sizeSummary,
     fileName: job.fileName,
   };

@@ -88,8 +88,8 @@ export function CartAndResultPanel({
   imageStates: Readonly<Record<string, ImageJobRenderState>>;
   generating: boolean;
   generateError: string | null;
-  onUpdateQty: (productId: string, variantId: string, qty: number) => void;
-  onRemoveVariant: (productId: string, variantId: string) => void;
+  onUpdateQty: (productId: string, variantId: string | null, qty: number) => void;
+  onRemoveVariant: (productId: string, variantId: string | null) => void;
   onRemoveProduct: (productId: string) => void;
   onRemoveConflicts: () => void;
   onClearCart: () => void;
@@ -304,12 +304,18 @@ export function CartAndResultPanel({
                       </div>
 
                       <div className="space-y-1">
-                        {p.variants.map((v) => (
+                        {p.variants.map((v) => {
+                          const isSizelessLine = v.variantId === null || v.size.trim() === "";
+                          return (
                           <div
                             key={callItemKey(v.productId, v.variantId)}
                             className="flex items-center justify-between gap-2 text-xs"
                           >
-                            <span className="font-mono text-muted-foreground">{v.size}</span>
+                            {isSizelessLine ? (
+                              <span className="text-muted-foreground">Số lượng</span>
+                            ) : (
+                              <span className="font-mono text-muted-foreground">{v.size}</span>
+                            )}
                             <div className="flex items-center gap-1">
                               <Button
                                 type="button"
@@ -325,7 +331,7 @@ export function CartAndResultPanel({
                                   });
                                   onUpdateQty(v.productId, v.variantId, v.quantity - 1);
                                 }}
-                                aria-label={`Giảm ${p.productName} ${v.size}`}
+                                aria-label={isSizelessLine ? `Giảm ${p.productName}` : `Giảm ${p.productName} ${v.size}`}
                               >
                                 <Minus className="size-3" />
                               </Button>
@@ -356,7 +362,7 @@ export function CartAndResultPanel({
                                   });
                                 }}
                                 className="h-7 w-14 px-1 text-center font-mono text-xs tabular-nums"
-                                aria-label={`Số lượng ${p.productName} ${v.size}`}
+                                aria-label={isSizelessLine ? `Số lượng ${p.productName}` : `Số lượng ${p.productName} ${v.size}`}
                               />
                               <Button
                                 type="button"
@@ -373,7 +379,7 @@ export function CartAndResultPanel({
                                   });
                                   onUpdateQty(v.productId, v.variantId, v.quantity + 1);
                                 }}
-                                aria-label={`Tăng ${p.productName} ${v.size}`}
+                                aria-label={isSizelessLine ? `Tăng ${p.productName}` : `Tăng ${p.productName} ${v.size}`}
                               >
                                 <Plus className="size-3" />
                               </Button>
@@ -383,13 +389,14 @@ export function CartAndResultPanel({
                                 size="icon-sm"
                                 className="size-7 text-muted-foreground hover:text-destructive"
                                 onClick={() => onRemoveVariant(v.productId, v.variantId)}
-                                title={`Xóa size ${v.size}`}
+                                title={isSizelessLine ? `Xóa ${p.productName}` : `Xóa size ${v.size}`}
                               >
                                 <Trash2 className="size-3" />
                               </Button>
                             </div>
                           </div>
-                        ))}
+                          );
+                        })}
                       </div>
                     </div>
                   ))}

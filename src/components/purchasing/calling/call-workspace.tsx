@@ -277,12 +277,12 @@ export function PurchasingCallWorkspace({
     return true;
   }
 
-  function handleUpdateQty(productId: string, variantId: string, qty: number) {
+  function handleUpdateQty(productId: string, variantId: string | null, qty: number) {
     setCart((prev) => updateQuantity(prev, productId, variantId, qty));
     resetGeneratedResult();
   }
 
-  function handleRemoveVariant(productId: string, variantId: string) {
+  function handleRemoveVariant(productId: string, variantId: string | null) {
     setCart((prev) => removeItem(prev, productId, variantId));
     setConflicts((prev) => prev.filter((c) => !(c.productId === productId && c.variantId === variantId)));
     resetGeneratedResult();

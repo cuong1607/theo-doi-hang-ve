@@ -584,7 +584,9 @@ export function RenderedImagesSection({
                     {job.productName}
                   </span>
                 </div>
-                <div className="font-mono text-[11px] text-primary">{job.sizeSummary}</div>
+                <div className="font-mono text-[11px] text-primary">
+                  {job.sizeSummary || `SL: ${job.quantity} (ảnh gốc không chèn chữ)`}
+                </div>
 
                 {st.status === "done" && (
                   <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
@@ -643,7 +645,8 @@ export function RenderedImagesSection({
         <DialogContent className="sm:max-w-2xl">
           <DialogHeader>
             <DialogTitle>
-              {zoomAsset?.groupCode} — {zoomAsset?.productName} ({zoomAsset?.sizeSummary})
+              {zoomAsset?.groupCode} — {zoomAsset?.productName}
+              {zoomAsset?.sizeSummary ? ` (${zoomAsset.sizeSummary})` : ""}
             </DialogTitle>
           </DialogHeader>
           {zoomAsset && (

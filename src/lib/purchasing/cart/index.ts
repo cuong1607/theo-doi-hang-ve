@@ -30,9 +30,9 @@ export interface CartDisplayGroup {
   products: CartDisplayProduct[];
 }
 
-/** Unique cart line key: one product + one size variant (never name-based). */
-export function callItemKey(productId: string, variantId: string): string {
-  return `${productId}::${variantId}`;
+/** Unique cart line key: one product + one size variant (or __NO_SIZE__ for sizeless products). */
+export function callItemKey(productId: string, variantId: string | null): string {
+  return `${productId}::${variantId ?? "__NO_SIZE__"}`;
 }
 
 export function isValidCallQuantity(quantity: unknown): quantity is number {
@@ -85,7 +85,7 @@ export function addItems(cart: readonly CallItem[], items: readonly CallItem[]):
 export function updateQuantity(
   cart: readonly CallItem[],
   productId: string,
-  variantId: string,
+  variantId: string | null,
   quantity: number
 ): CallItem[] {
   if (typeof quantity !== "number" || !Number.isFinite(quantity) || !Number.isInteger(quantity)) {
@@ -102,7 +102,7 @@ export function updateQuantity(
 }
 
 /** Remove a single size variant line from cart. */
-export function removeItem(cart: readonly CallItem[], productId: string, variantId: string): CallItem[] {
+export function removeItem(cart: readonly CallItem[], productId: string, variantId: string | null): CallItem[] {
   const key = callItemKey(productId, variantId);
   return cart.filter((item) => callItemKey(item.productId, item.variantId) !== key);
 }

@@ -144,7 +144,7 @@ export async function previewGroupSizeSync(
     id: p.id,
     name: p.name,
     isActive: p.is_active,
-    sizeMode: (p.size_mode === "inherit" ? "inherit" : "custom") as ProductSizeMode,
+    sizeMode: (p.size_mode === "inherit" || p.size_mode === "none" ? p.size_mode : "custom") as ProductSizeMode,
     variants: variantsByProduct.get(p.id) ?? [],
   }));
 

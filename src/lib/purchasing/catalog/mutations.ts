@@ -348,8 +348,10 @@ export async function createPurchasingProduct(input: {
   }
 
   // Determine initial variants:
-  // If inherit (or no custom sizes specified), read active group default sizes from DB
-  let sizesToCreate: SizeInput[] = input.sizes ?? [];
+  // - sizeMode === "none": ZERO variants (sizeless product, no fake sizes!)
+  // - sizeMode === "inherit": read active group default sizes from DB
+  // - sizeMode === "custom": use explicit input.sizes
+  let sizesToCreate: SizeInput[] = resolvedSizeMode === "none" ? [] : (input.sizes ?? []);
   if (resolvedSizeMode === "inherit" && (sizesToCreate.length === 0 || input.useGroupDefaultSizes !== false)) {
     const { data: defaults } = await supabase
       .from("purchasing_group_sizes")
@@ -368,7 +370,7 @@ export async function createPurchasingProduct(input: {
     }
   }
 
-  if (sizesToCreate.length > 0) {
+  if (resolvedSizeMode !== "none" && sizesToCreate.length > 0) {
     await syncProductVariants(product.id, sizesToCreate);
   }
 
@@ -474,7 +476,13 @@ export async function updatePurchasingProduct(
     }
   }
 
-  if (input.sizes !== undefined) {
+  if (input.sizeMode === "none") {
+    // Switching to sizeless: soft-hide any existing variants (NEVER hard-delete)
+    await supabase
+      .from("purchasing_variants")
+      .update({ is_active: false })
+      .eq("product_id", productId);
+  } else if (input.sizes !== undefined) {
     await syncProductVariants(productId, input.sizes);
   }
 
@@ -978,12 +986,23 @@ export async function executeImportItem(input: {
   }
 
   // 3. Create new product (handling race condition 23505 idempotently)
-  const resolvedImportSizeMode: ProductSizeMode = input.sizeMode ?? "inherit";
+  // If no explicit sizeMode was passed AND both input.sizes and group default sizes are empty -> "none" (sizeless)
+  let resolvedImportSizeMode: ProductSizeMode = input.sizeMode ?? "inherit";
+  if (!input.sizeMode && input.sizes.length === 0) {
+    const { count: groupSizeCount } = await supabase
+      .from("purchasing_group_sizes")
+      .select("id", { count: "exact", head: true })
+      .eq("group_id", group.id)
+      .eq("is_active", true);
+    if ((groupSizeCount ?? 0) === 0) {
+      resolvedImportSizeMode = "none";
+    }
+  }
   try {
     const created = await createPurchasingProduct({
       groupId: group.id,
       name,
-      sizes: input.sizes,
+      sizes: resolvedImportSizeMode === "none" ? [] : input.sizes,
       sizeMode: resolvedImportSizeMode,
       useGroupDefaultSizes: resolvedImportSizeMode === "inherit",
       imageBuffer: input.imageBuffer,

@@ -42,7 +42,7 @@ export interface ProductVariant {
   updatedAt: string;
 }
 
-export type ProductSizeMode = "inherit" | "custom";
+export type ProductSizeMode = "inherit" | "custom" | "none";
 
 export interface PurchasingProduct {
   id: string;
@@ -74,9 +74,10 @@ export interface CallItem {
   productNormalizedName: string;
   productSortOrder: number;
   imagePath: string | null;
-  variantId: string;
-  size: string; // e.g. "60x90"
-  displaySize: string; // e.g. "60x90"
+  /** Real purchasing_variants.id for sized products, or null ONLY for `size_mode === "none"` products. */
+  variantId: string | null;
+  size: string; // e.g. "60x90", or "" for sizeless products
+  displaySize: string; // e.g. "60x90", or "" for sizeless products
   sizeSortOrder: number;
   quantity: number; // positive integer >= 1
 }
@@ -103,7 +104,11 @@ export interface AggregatedCallItem {
   productNormalizedName: string;
   productSortOrder: number;
   imagePath: string | null;
+  /** Empty array for sizeless products (`size_mode === "none"`). */
   sizes: AggregatedCallSize[];
+  /** Total quantity for this product (sum of sizes, or direct quantity for sizeless products). */
+  quantity: number;
+  /** Overlay text rendered into JPEG: e.g. "60x90(2)", "(3)", or "" for sizeless qty=1. */
   sizeSummary: string;
   fileName: string;
 }
@@ -127,7 +132,7 @@ export interface GeneratedImage {
 
 export interface PurchasingRenderRequestItem {
   productId: string;
-  variantId: string;
+  variantId: string | null;
   quantity: number;
 }
 
@@ -151,7 +156,7 @@ export const groupCodeSchema = z
 
 export const renderRequestItemSchema = z.object({
   productId: uuidSchema,
-  variantId: uuidSchema,
+  variantId: uuidSchema.nullable(),
   quantity: z.number().int("Số lượng phải là số nguyên.").min(1, "Số lượng tối thiểu là 1.").max(999, "Số lượng tối đa là 999."),
 });
 

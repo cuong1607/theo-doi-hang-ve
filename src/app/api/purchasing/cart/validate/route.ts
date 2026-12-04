@@ -15,7 +15,7 @@ const validateSchema = z.object({
     .array(
       z.object({
         productId: uuidSchema,
-        variantId: uuidSchema,
+        variantId: uuidSchema.nullable(),
         quantity: z.number().int().min(1).max(PURCHASING_MAX_ITEM_QUANTITY),
       })
     )

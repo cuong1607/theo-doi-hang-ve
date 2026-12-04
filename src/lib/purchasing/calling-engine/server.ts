@@ -16,7 +16,7 @@ import { buildNormalizedCallSnapshot, type NormalizedCallSnapshot } from "./norm
 
 export interface CallItemConflict {
   productId: string;
-  variantId: string;
+  variantId: string | null;
   reason: string;
 }
 
@@ -32,7 +32,7 @@ export interface DraftValidationResult {
 function mergeRequestItems(raw: readonly PurchasingRenderRequestItem[]): PurchasingRenderRequestItem[] {
   const map = new Map<string, PurchasingRenderRequestItem>();
   for (const item of raw) {
-    const key = `${item.productId}::${item.variantId}`;
+    const key = `${item.productId}::${item.variantId ?? "__NO_SIZE__"}`;
     const existing = map.get(key);
     if (existing) {
       existing.quantity = Math.min(PURCHASING_MAX_ITEM_QUANTITY, existing.quantity + item.quantity);
@@ -58,18 +58,22 @@ async function resolveItemsAgainstCatalog(
   if (merged.length === 0) return { validItems: [], conflicts: [] };
 
   const productIds = Array.from(new Set(merged.map((i) => i.productId)));
-  const variantIds = Array.from(new Set(merged.map((i) => i.variantId)));
+  const variantIds = Array.from(
+    new Set(merged.map((i) => i.variantId).filter((v): v is string => typeof v === "string" && v.length > 0))
+  );
 
   const supabase = createAdminClient();
   const [productsRes, variantsRes] = await Promise.all([
     supabase
       .from("purchasing_products")
-      .select("id, group_id, name, normalized_name, image_path, sort_order, is_active")
+      .select("id, group_id, name, normalized_name, image_path, sort_order, is_active, size_mode")
       .in("id", productIds),
-    supabase
-      .from("purchasing_variants")
-      .select("id, product_id, size, display_size, sort_order, is_active")
-      .in("id", variantIds),
+    variantIds.length > 0
+      ? supabase
+          .from("purchasing_variants")
+          .select("id, product_id, size, display_size, sort_order, is_active")
+          .in("id", variantIds)
+      : Promise.resolve({ data: [], error: null }),
   ]);
 
   if (productsRes.error) throw new Error(`Lỗi truy vấn sản phẩm: ${productsRes.error.message}`);
@@ -120,6 +124,44 @@ async function resolveItemsAgainstCatalog(
         productId: req.productId,
         variantId: req.variantId,
         reason: `Nhóm của mẫu "${prod.name}" hiện đang bị ẩn hoặc không tồn tại.`,
+      });
+      continue;
+    }
+
+    // PHASE 07.1: Strict sizeless (`size_mode === "none"`) validation
+    if (req.variantId === null) {
+      if (prod.size_mode !== "none") {
+        conflicts.push({
+          productId: req.productId,
+          variantId: null,
+          reason: `Mẫu "${prod.name}" yêu cầu chọn kích thước hợp lệ.`,
+        });
+        continue;
+      }
+
+      validItems.push({
+        groupId: grp.id,
+        groupCode: grp.code,
+        groupSortOrder: grp.sort_order,
+        productId: prod.id,
+        productName: prod.name,
+        productNormalizedName: prod.normalized_name,
+        productSortOrder: prod.sort_order,
+        imagePath: prod.image_path,
+        variantId: null,
+        size: "",
+        displaySize: "",
+        sizeSortOrder: 0,
+        quantity: req.quantity,
+      });
+      continue;
+    }
+
+    if (prod.size_mode === "none") {
+      conflicts.push({
+        productId: req.productId,
+        variantId: req.variantId,
+        reason: `Mẫu "${prod.name}" đã chuyển sang chế độ không có kích thước. Vui lòng cập nhật lại giỏ.`,
       });
       continue;
     }

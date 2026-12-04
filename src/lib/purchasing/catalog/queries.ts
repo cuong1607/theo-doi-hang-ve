@@ -11,11 +11,17 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import type { GroupSizeTemplate, ProductGroup, ProductVariant, PurchasingProduct } from "../types";
 import { normalizePatternName } from "./normalizers";
 
+function parseSizeMode(raw: unknown): "inherit" | "custom" | "none" {
+  if (raw === "inherit" || raw === "none") return raw;
+  return "custom";
+}
+
 export interface PurchasingGroupWithDetails extends ProductGroup {
   productCount: number;
   activeProductCount: number;
   inheritProductCount: number;
   customProductCount: number;
+  noneProductCount: number;
   defaultSizes: GroupSizeTemplate[];
 }
 
@@ -133,12 +139,13 @@ export async function listPurchasingGroups(opts: {
     sizesByGroup.set(row.group_id, list);
   }
 
-  const counts = new Map<string, { total: number; active: number; inherit: number; custom: number }>();
+  const counts = new Map<string, { total: number; active: number; inherit: number; custom: number; none: number }>();
   for (const p of productsRes.data ?? []) {
-    const cur = counts.get(p.group_id) ?? { total: 0, active: 0, inherit: 0, custom: 0 };
+    const cur = counts.get(p.group_id) ?? { total: 0, active: 0, inherit: 0, custom: 0, none: 0 };
     cur.total += 1;
     if (p.is_active) cur.active += 1;
     if (p.size_mode === "inherit") cur.inherit += 1;
+    else if (p.size_mode === "none") cur.none += 1;
     else cur.custom += 1;
     counts.set(p.group_id, cur);
   }
@@ -153,7 +160,7 @@ export async function listPurchasingGroups(opts: {
       const nameFold = normalizePatternName(g.name);
       if (!codeFold.includes(qFold) && !nameFold.includes(qFold)) continue;
     }
-    const c = counts.get(g.id) ?? { total: 0, active: 0, inherit: 0, custom: 0 };
+    const c = counts.get(g.id) ?? { total: 0, active: 0, inherit: 0, custom: 0, none: 0 };
     result.push({
       id: g.id,
       code: g.code,
@@ -166,6 +173,7 @@ export async function listPurchasingGroups(opts: {
       activeProductCount: c.active,
       inheritProductCount: c.inherit,
       customProductCount: c.custom,
+      noneProductCount: c.none,
       defaultSizes: sizesByGroup.get(g.id) ?? [],
     });
   }
@@ -272,7 +280,7 @@ export async function listPurchasingProducts(params: ListProductsParams = {}): P
       originalUrl: p.image_path ? buildAssetProxyUrl(p.id, "original", p.updated_at) : null,
       sortOrder: p.sort_order,
       isActive: p.is_active,
-      sizeMode: p.size_mode === "inherit" ? "inherit" : "custom",
+      sizeMode: parseSizeMode(p.size_mode),
       variants,
       createdAt: p.created_at,
       updatedAt: p.updated_at,
@@ -370,7 +378,7 @@ export async function getPurchasingProductById(
     originalUrl: p.image_path ? buildAssetProxyUrl(p.id, "original", p.updated_at) : null,
     sortOrder: p.sort_order,
     isActive: p.is_active,
-    sizeMode: p.size_mode === "inherit" ? "inherit" : "custom",
+    sizeMode: parseSizeMode(p.size_mode),
     variants,
     createdAt: p.created_at,
     updatedAt: p.updated_at,

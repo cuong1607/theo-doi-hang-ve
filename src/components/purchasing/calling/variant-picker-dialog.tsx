@@ -23,9 +23,11 @@ export function VariantPickerDialog({
   onClose: () => void;
   onAddItems: (items: CallItem[]) => boolean | void;
 }) {
+  const isSizeless = product?.sizeMode === "none";
+  const [sizelessQty, setSizelessQty] = useState(0);
   const [quantities, setQuantities] = useState<Record<string, number>>(() => {
     const init: Record<string, number> = {};
-    if (product) {
+    if (product && product.sizeMode !== "none") {
       for (const v of product.variants) {
         if (v.isActive) init[v.id] = 0;
       }
@@ -35,7 +37,7 @@ export function VariantPickerDialog({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const activeVariants = useMemo(
-    () => (product ? product.variants.filter((v) => v.isActive) : []),
+    () => (product && product.sizeMode !== "none" ? product.variants.filter((v) => v.isActive) : []),
     [product]
   );
 
@@ -44,13 +46,48 @@ export function VariantPickerDialog({
     if (!product) return map;
     for (const item of cart) {
       if (item.productId === product.id) {
-        map.set(item.variantId, item.quantity);
+        map.set(item.variantId ?? "__NO_SIZE__", item.quantity);
       }
     }
     return map;
   }, [cart, product]);
 
   if (!product) return null;
+
+  function incrementSizeless() {
+    setErrorMsg(null);
+    setSizelessQty((prev) => Math.min(PURCHASING_MAX_ITEM_QUANTITY, prev + 1));
+  }
+
+  function decrementSizeless() {
+    setErrorMsg(null);
+    setSizelessQty((prev) => Math.max(0, prev - 1));
+  }
+
+  function handleSizelessInput(rawValue: string) {
+    const trimmed = rawValue.trim();
+    if (trimmed === "") {
+      setErrorMsg(null);
+      setSizelessQty(0);
+      return;
+    }
+    if (!/^\d+$/.test(trimmed)) {
+      setErrorMsg("Số lượng phải là số nguyên không âm.");
+      return;
+    }
+    const parsed = parseInt(trimmed, 10);
+    if (!Number.isFinite(parsed) || parsed < 0) {
+      setErrorMsg("Số lượng không hợp lệ.");
+      return;
+    }
+    if (parsed > PURCHASING_MAX_ITEM_QUANTITY) {
+      setErrorMsg(`Số lượng tối đa là ${PURCHASING_MAX_ITEM_QUANTITY}.`);
+      setSizelessQty(PURCHASING_MAX_ITEM_QUANTITY);
+      return;
+    }
+    setErrorMsg(null);
+    setSizelessQty(parsed);
+  }
 
   // Functional state updaters prevent stale closures on rapid consecutive clicks
   function incrementQuantity(variantId: string) {
@@ -96,34 +133,54 @@ export function VariantPickerDialog({
     setQuantities((prev) => ({ ...prev, [variantId]: parsed }));
   }
 
-  // Compute selected items directly from active variants (never stale keys)
-  const selectedItems = activeVariants
-    .filter((v) => {
-      const q = quantities[v.id] ?? 0;
-      return Number.isInteger(q) && q > 0;
-    })
-    .map((v) => ({
-      groupId: product.groupId,
-      groupCode: product.groupCode,
-      groupSortOrder: 0,
-      productId: product.id,
-      productName: product.name,
-      productNormalizedName: product.normalizedName,
-      productSortOrder: product.sortOrder,
-      imagePath: product.imagePath,
-      variantId: v.id,
-      size: v.size,
-      displaySize: v.displaySize,
-      sizeSortOrder: v.sortOrder,
-      quantity: quantities[v.id]!,
-    }));
+  // Compute selected items directly from active variants OR single sizeless item
+  const selectedItems: CallItem[] = isSizeless
+    ? Number.isInteger(sizelessQty) && sizelessQty > 0
+      ? [
+          {
+            groupId: product.groupId,
+            groupCode: product.groupCode,
+            groupSortOrder: 0,
+            productId: product.id,
+            productName: product.name,
+            productNormalizedName: product.normalizedName,
+            productSortOrder: product.sortOrder,
+            imagePath: product.imagePath,
+            variantId: null,
+            size: "",
+            displaySize: "",
+            sizeSortOrder: 0,
+            quantity: sizelessQty,
+          },
+        ]
+      : []
+    : activeVariants
+        .filter((v) => {
+          const q = quantities[v.id] ?? 0;
+          return Number.isInteger(q) && q > 0;
+        })
+        .map((v) => ({
+          groupId: product.groupId,
+          groupCode: product.groupCode,
+          groupSortOrder: 0,
+          productId: product.id,
+          productName: product.name,
+          productNormalizedName: product.normalizedName,
+          productSortOrder: product.sortOrder,
+          imagePath: product.imagePath,
+          variantId: v.id,
+          size: v.size,
+          displaySize: v.displaySize,
+          sizeSortOrder: v.sortOrder,
+          quantity: quantities[v.id]!,
+        }));
 
   const totalSelected = selectedItems.reduce((sum, item) => sum + item.quantity, 0);
   const canAddToCart = selectedItems.length > 0;
 
   function handleConfirm() {
     if (!canAddToCart) {
-      setErrorMsg("Chọn ít nhất 1 kích thước có số lượng lớn hơn 0.");
+      setErrorMsg(isSizeless ? "Nhập số lượng lớn hơn 0." : "Chọn ít nhất 1 kích thước có số lượng lớn hơn 0.");
       return;
     }
     try {
@@ -133,6 +190,7 @@ export function VariantPickerDialog({
         return;
       }
       // Reset selector ONLY after cart update succeeds
+      setSizelessQty(0);
       const reset: Record<string, number> = {};
       for (const v of activeVariants) reset[v.id] = 0;
       setQuantities(reset);
@@ -166,11 +224,70 @@ export function VariantPickerDialog({
           </div>
           <div className="min-w-0 text-xs text-muted-foreground">
             <p className="font-medium text-foreground">{product.name}</p>
-            <p className="mt-0.5">Chọn số lượng cho một hoặc nhiều kích thước cùng lúc (để 0 nếu không chọn).</p>
+            <p className="mt-0.5">
+              {isSizeless
+                ? "Nhập số lượng cần gọi rồi bấm Thêm vào giỏ."
+                : "Chọn số lượng cho một hoặc nhiều kích thước cùng lúc (để 0 nếu không chọn)."}
+            </p>
           </div>
         </div>
 
-        {activeVariants.length === 0 ? (
+        {isSizeless ? (
+          <div
+            className={`flex items-center justify-between gap-2 rounded-lg border px-3 py-2.5 transition-colors ${
+              sizelessQty > 0 ? "border-primary/50 bg-primary/5" : ""
+            }`}
+          >
+            <div className="min-w-0">
+              <div className="text-sm font-semibold">Số lượng</div>
+              {(inCartByVariant.get("__NO_SIZE__") ?? 0) > 0 && (
+                <div className="text-[11px] text-primary">
+                  Đang có trong giỏ: {inCartByVariant.get("__NO_SIZE__")}
+                </div>
+              )}
+            </div>
+            <div className="flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
+              <Button
+                type="button"
+                variant="outline"
+                size="icon"
+                className="size-9 shrink-0"
+                disabled={sizelessQty <= 0}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  decrementSizeless();
+                }}
+                aria-label={`Giảm ${product.name}`}
+              >
+                <Minus className="size-4" />
+              </Button>
+              <Input
+                type="text"
+                inputMode="numeric"
+                pattern="[0-9]*"
+                value={String(sizelessQty)}
+                onFocus={(e) => e.currentTarget.select()}
+                onChange={(e) => handleSizelessInput(e.target.value)}
+                className="h-9 w-16 px-1 text-center font-mono text-sm tabular-nums"
+                aria-label={`Số lượng ${product.name}`}
+              />
+              <Button
+                type="button"
+                variant="outline"
+                size="icon"
+                className="size-9 shrink-0"
+                disabled={sizelessQty >= PURCHASING_MAX_ITEM_QUANTITY}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  incrementSizeless();
+                }}
+                aria-label={`Tăng ${product.name}`}
+              >
+                <Plus className="size-4" />
+              </Button>
+            </div>
+          </div>
+        ) : activeVariants.length === 0 ? (
           <p className="rounded-lg border border-dashed p-4 text-center text-sm text-muted-foreground">
             Mẫu này chưa có kích thước nào đang hoạt động.
           </p>

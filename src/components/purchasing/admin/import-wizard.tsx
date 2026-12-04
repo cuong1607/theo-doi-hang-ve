@@ -322,9 +322,11 @@ export function PurchasingImportWizard({
           const defaultKey = (groupSum?.defaultSizes ?? []).map((s) => s.size).join(",");
           const chosenKey = sizes.map((s) => s.size).join(",");
           const importSizeMode =
-            sizes.length === 0 || (defaultKey !== "" && chosenKey === defaultKey) || (defaultKey === "" && saveGroupSizes)
-              ? "inherit"
-              : "custom";
+            sizes.length === 0 && defaultKey === ""
+              ? "none"
+              : sizes.length === 0 || (defaultKey !== "" && chosenKey === defaultKey) || (defaultKey === "" && saveGroupSizes)
+                ? "inherit"
+                : "custom";
 
           const fd = new FormData();
           fd.set("image", row.file);

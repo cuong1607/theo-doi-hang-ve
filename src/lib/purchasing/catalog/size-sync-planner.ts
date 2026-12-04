@@ -224,8 +224,15 @@ export function planGroupSizeSync(input: {
     .map((s) => ({ size: s.size, displaySize: s.displaySize, sortOrder: s.sortOrder }));
 
   const items: ProductSyncPlan[] = input.products.map((product) => {
-    const inScope =
-      input.scope === "all_products"
+    // PHASE 07.1: Products with `sizeMode === "none"` are NEVER auto-synced with group sizes
+    // unless Admin explicitly picked them in `selected_products` AND confirmed switching to inherit.
+    const isExcludedSizeless =
+      product.sizeMode === "none" &&
+      !(input.scope === "selected_products" && selectedSet.has(product.id) && input.switchSelectedToInherit);
+
+    const inScope = isExcludedSizeless
+      ? false
+      : input.scope === "all_products"
         ? true
         : input.scope === "inherit_only"
           ? product.sizeMode === "inherit"
