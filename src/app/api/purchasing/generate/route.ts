@@ -3,6 +3,7 @@ import { z } from "zod";
 
 import { resolveAndGenerateCall } from "@/lib/purchasing/calling-engine/server";
 import { PURCHASING_MAX_CART_ITEMS, PURCHASING_MAX_ITEM_QUANTITY } from "@/lib/purchasing/config";
+import { createCorrelationId, logPurchasingEvent } from "@/lib/purchasing/logger";
 import { authorizePurchasingApi } from "@/lib/purchasing/server";
 import { uuidSchema } from "@/lib/purchasing/types";
 
@@ -28,6 +29,8 @@ const generateRequestSchema = z.object({
 });
 
 export async function POST(req: NextRequest) {
+  const startedAt = Date.now();
+  const correlationId = createCorrelationId();
   const gate = await authorizePurchasingApi("purchasing:call");
   if (!gate.ok) return gate.response;
 
@@ -64,6 +67,14 @@ export async function POST(req: NextRequest) {
   try {
     const result = await resolveAndGenerateCall(parsed.data.items);
     if (!result.ok) {
+      logPurchasingEvent("warn", {
+        correlationId,
+        route: "/api/purchasing/generate",
+        category: "calling",
+        errorCode: "catalog_conflict",
+        durationMs: Date.now() - startedAt,
+        failureCount: result.conflicts.length,
+      });
       return NextResponse.json(
         {
           success: false,
@@ -85,11 +96,19 @@ export async function POST(req: NextRequest) {
       { status: 200, headers: { "Cache-Control": "private, no-store" } }
     );
   } catch (err) {
+    logPurchasingEvent("error", {
+      correlationId,
+      route: "/api/purchasing/generate",
+      category: "calling",
+      errorCode: "server_error",
+      durationMs: Date.now() - startedAt,
+      message: err instanceof Error ? err.message : "unknown_error",
+    });
     return NextResponse.json(
       {
         success: false,
         errorCode: "server_error",
-        errorMessage: err instanceof Error ? err.message : "Lỗi hệ thống khi tạo đơn gọi hàng.",
+        errorMessage: "Lỗi hệ thống khi tạo đơn gọi hàng. Vui lòng thử lại.",
       },
       { status: 500, headers: { "Cache-Control": "private, no-store" } }
     );

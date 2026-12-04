@@ -3,6 +3,7 @@ import { z } from "zod";
 
 import { CatalogError } from "@/lib/purchasing/catalog/mutations";
 import { previewGroupSizeSync, syncGroupSizes } from "@/lib/purchasing/catalog/size-sync";
+import { createCorrelationId, logPurchasingEvent } from "@/lib/purchasing/logger";
 import { authorizePurchasingApi } from "@/lib/purchasing/server";
 import { uuidSchema } from "@/lib/purchasing/types";
 
@@ -29,6 +30,8 @@ export async function POST(
   req: NextRequest,
   context: { params: Promise<{ groupId: string }> }
 ) {
+  const startedAt = Date.now();
+  const correlationId = createCorrelationId();
   const gate = await authorizePurchasingApi("purchasing:manage");
   if (!gate.ok) return gate.response;
 
@@ -83,13 +86,38 @@ export async function POST(
       syncHiddenGroupSizesForInherit: data.syncHiddenGroupSizesForInherit,
       actorId: gate.auth.user.id,
     });
+    logPurchasingEvent("info", {
+      correlationId,
+      route: "/api/purchasing/groups/[groupId]/sync-sizes",
+      category: "size_sync",
+      durationMs: Date.now() - startedAt,
+      jobCount: result.processedProducts,
+      successCount: result.updatedProducts,
+      failureCount: result.failed.length,
+    });
     return NextResponse.json({ success: true, result }, { headers: { "Cache-Control": "no-store" } });
   } catch (err) {
     if (err instanceof CatalogError) {
+      logPurchasingEvent("warn", {
+        correlationId,
+        route: "/api/purchasing/groups/[groupId]/sync-sizes",
+        category: "size_sync",
+        errorCode: err.code,
+        durationMs: Date.now() - startedAt,
+        message: err.message,
+      });
       return NextResponse.json({ success: false, errorCode: err.code, errorMessage: err.message }, { status: err.status });
     }
+    logPurchasingEvent("error", {
+      correlationId,
+      route: "/api/purchasing/groups/[groupId]/sync-sizes",
+      category: "size_sync",
+      errorCode: "sync_error",
+      durationMs: Date.now() - startedAt,
+      message: err instanceof Error ? err.message : "unknown_sync_error",
+    });
     return NextResponse.json(
-      { success: false, errorMessage: err instanceof Error ? err.message : "Lỗi đồng bộ kích thước nhóm." },
+      { success: false, errorMessage: "Lỗi đồng bộ kích thước nhóm." },
       { status: 500 }
     );
   }

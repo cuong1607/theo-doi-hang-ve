@@ -5,6 +5,7 @@ import { resolveAndGenerateCall } from "@/lib/purchasing/calling-engine/server";
 import { PURCHASING_MAX_ITEM_QUANTITY } from "@/lib/purchasing/config";
 import { ImageRenderError, renderCallImage } from "@/lib/purchasing/image-generator/renderer";
 import { loadVerifiedOriginalImage } from "@/lib/purchasing/image-generator/source-image";
+import { createCorrelationId, logPurchasingEvent } from "@/lib/purchasing/logger";
 import { authorizePurchasingApi } from "@/lib/purchasing/server";
 import { uuidSchema } from "@/lib/purchasing/types";
 
@@ -41,6 +42,8 @@ const generateSingleImageSchema = z.object({
  *     Download, Desktop ZIP, and Phase 06 Web Share API (`navigator.share({ files })`).
  */
 export async function POST(req: NextRequest) {
+  const startedAt = Date.now();
+  const correlationId = createCorrelationId();
   const gate = await authorizePurchasingApi("purchasing:call");
   if (!gate.ok) return gate.response;
 
@@ -142,11 +145,34 @@ export async function POST(req: NextRequest) {
     });
   } catch (err) {
     if (err instanceof ImageRenderError) {
+      logPurchasingEvent("error", {
+        correlationId,
+        route: "/api/purchasing/generate-images",
+        category:
+          err.code === "font_error"
+            ? "font"
+            : err.code === "missing_image" || err.code === "storage_not_found" || err.code === "storage_forbidden"
+              ? "storage"
+              : "image_render",
+        errorCode: err.code,
+        durationMs: Date.now() - startedAt,
+        failureCount: 1,
+        message: err.message,
+      });
       return NextResponse.json(
         { success: false, errorCode: err.code, errorMessage: err.message },
         { status: err.status, headers: { "Cache-Control": "private, no-store" } }
       );
     }
+    logPurchasingEvent("error", {
+      correlationId,
+      route: "/api/purchasing/generate-images",
+      category: "image_render",
+      errorCode: "render_error",
+      durationMs: Date.now() - startedAt,
+      failureCount: 1,
+      message: err instanceof Error ? err.message : "unknown_render_error",
+    });
     return NextResponse.json(
       { success: false, errorCode: "render_error", errorMessage: "Lỗi hệ thống khi sinh ảnh gọi hàng." },
       { status: 500, headers: { "Cache-Control": "private, no-store" } }

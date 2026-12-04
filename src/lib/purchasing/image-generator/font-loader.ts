@@ -21,7 +21,9 @@ export class ImageFontError extends Error {
 }
 
 export function resolveInterBlackFontPath(): string {
-  if (cachedFontPath && fs.existsSync(cachedFontPath)) {
+  // Font file is explicitly included via `outputFileTracingIncludes` in next.config.ts;
+  // `turbopackIgnore: true` prevents Turbopack NFT from tracing the entire repository.
+  if (cachedFontPath && fs.existsSync(/*turbopackIgnore: true*/ cachedFontPath)) {
     return cachedFontPath;
   }
 
@@ -33,7 +35,7 @@ export function resolveInterBlackFontPath(): string {
   }
 
   for (const candidate of candidates) {
-    if (fs.existsSync(candidate)) {
+    if (fs.existsSync(/*turbopackIgnore: true*/ candidate)) {
       cachedFontPath = candidate;
       return candidate;
     }
