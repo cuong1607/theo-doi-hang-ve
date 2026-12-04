@@ -1,9 +1,14 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import { Eye, EyeOff, Layers, Pencil, Plus, Ruler, Search, Trash2 } from "lucide-react";
+import { useCallback, useMemo, useState } from "react";
+import { AlertTriangle, Eye, EyeOff, Layers, Loader2, Pencil, Plus, RefreshCw, Ruler, Search, Trash2 } from "lucide-react";
 
 import type { PurchasingGroupWithDetails } from "@/lib/purchasing/catalog/queries";
+import type {
+  GroupSizeSyncMode,
+  GroupSizeSyncPreview,
+  GroupSizeSyncScope,
+} from "@/lib/purchasing/catalog/size-sync-planner";
 import { normalizeSize, parseSizesInput } from "@/lib/purchasing/catalog/normalizers";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -47,7 +52,19 @@ export function PurchasingGroupsManager({
   const [sizeRows, setSizeRows] = useState<SizeRowDraft[]>([]);
   const [newSizeInput, setNewSizeInput] = useState("");
   const [newDisplaySizeInput, setNewDisplaySizeInput] = useState("");
+  const [saveSyncAction, setSaveSyncAction] = useState<"none" | "sync_inherit">("sync_inherit");
   const [savingSizes, setSavingSizes] = useState(false);
+
+  // Group Size Synchronization Dialog (HOTFIX-04)
+  const [syncDialogGroup, setSyncDialogGroup] = useState<PurchasingGroupWithDetails | null>(null);
+  const [syncMode, setSyncMode] = useState<GroupSizeSyncMode>("add_missing");
+  const [syncScope, setSyncScope] = useState<GroupSizeSyncScope>("inherit_only");
+  const [syncSelectedIds, setSyncSelectedIds] = useState<Set<string>>(new Set());
+  const [switchToInherit, setSwitchToInherit] = useState(false);
+  const [syncPreview, setSyncPreview] = useState<GroupSizeSyncPreview | null>(null);
+  const [previewLoading, setPreviewLoading] = useState(false);
+  const [syncExecuting, setSyncExecuting] = useState(false);
+  const [syncError, setSyncError] = useState<string | null>(null);
 
   async function reloadGroups() {
     const res = await fetch("/api/purchasing/groups?includeInactive=true", { cache: "no-store" });
@@ -167,6 +184,144 @@ export function PurchasingGroupsManager({
     );
     setNewSizeInput("");
     setNewDisplaySizeInput("");
+    setSaveSyncAction(g.inheritProductCount > 0 ? "sync_inherit" : "none");
+  }
+
+  const loadSyncPreview = useCallback(
+    async (
+      groupId: string,
+      opts: {
+        mode: GroupSizeSyncMode;
+        scope: GroupSizeSyncScope;
+        productIds?: string[];
+        switchSelectedToInherit: boolean;
+      }
+    ) => {
+      setPreviewLoading(true);
+      setSyncError(null);
+      try {
+        const res = await fetch(`/api/purchasing/groups/${groupId}/sync-sizes`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            dryRun: true,
+            mode: opts.mode,
+            scope: opts.scope,
+            productIds: opts.scope === "selected_products" ? opts.productIds : undefined,
+            switchSelectedToInherit: opts.switchSelectedToInherit,
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok || !data.success) throw new Error(data.errorMessage || "Không tải được xem trước đồng bộ.");
+        setSyncPreview(data.preview as GroupSizeSyncPreview);
+        return data.preview as GroupSizeSyncPreview;
+      } catch (err) {
+        setSyncError(err instanceof Error ? err.message : "Lỗi xem trước đồng bộ.");
+        return null;
+      } finally {
+        setPreviewLoading(false);
+      }
+    },
+    []
+  );
+
+  async function openSyncDialog(g: PurchasingGroupWithDetails) {
+    const initialScope: GroupSizeSyncScope = g.inheritProductCount > 0 ? "inherit_only" : "all_products";
+    setSyncDialogGroup(g);
+    setSyncMode("add_missing");
+    setSyncScope(initialScope);
+    setSwitchToInherit(false);
+    setSyncPreview(null);
+    setSyncError(null);
+    const preview = await loadSyncPreview(g.id, {
+      mode: "add_missing",
+      scope: initialScope,
+      switchSelectedToInherit: false,
+    });
+    if (preview) {
+      setSyncSelectedIds(new Set(preview.items.map((i) => i.productId)));
+    }
+  }
+
+  async function handleSyncOptionChange(next: {
+    mode?: GroupSizeSyncMode;
+    scope?: GroupSizeSyncScope;
+    selectedIds?: Set<string>;
+    switchInherit?: boolean;
+  }) {
+    if (!syncDialogGroup) return;
+    const mode = next.mode ?? syncMode;
+    const scope = next.scope ?? syncScope;
+    const sel = next.selectedIds ?? syncSelectedIds;
+    const sw = next.switchInherit ?? switchToInherit;
+    setSyncMode(mode);
+    setSyncScope(scope);
+    setSyncSelectedIds(sel);
+    setSwitchToInherit(sw);
+
+    if (scope === "selected_products" && sel.size === 0) {
+      setSyncPreview((prev) =>
+        prev
+          ? {
+              ...prev,
+              mode,
+              scope,
+              selectedProductCount: 0,
+              productsNeedingChangeCount: 0,
+              productsUnchangedCount: 0,
+              variantsToCreateCount: 0,
+              variantsToReactivateCount: 0,
+              variantsToHideCount: 0,
+              variantsToUpdateMetaCount: 0,
+              items: prev.items.map((i) => ({ ...i, inScope: false, needsChange: false })),
+            }
+          : null
+      );
+      return;
+    }
+
+    await loadSyncPreview(syncDialogGroup.id, {
+      mode,
+      scope,
+      productIds: scope === "selected_products" ? Array.from(sel) : undefined,
+      switchSelectedToInherit: sw,
+    });
+  }
+
+  async function handleExecuteSync() {
+    if (!syncDialogGroup || syncExecuting) return;
+    if (syncScope === "selected_products" && syncSelectedIds.size === 0) {
+      setSyncError("Vui lòng chọn ít nhất 1 mẫu sản phẩm.");
+      return;
+    }
+    setSyncExecuting(true);
+    setSyncError(null);
+    try {
+      const res = await fetch(`/api/purchasing/groups/${syncDialogGroup.id}/sync-sizes`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          dryRun: false,
+          mode: syncMode,
+          scope: syncScope,
+          productIds: syncScope === "selected_products" ? Array.from(syncSelectedIds) : undefined,
+          switchSelectedToInherit: switchToInherit,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) throw new Error(data.errorMessage || "Lỗi đồng bộ kích thước.");
+      const r = data.result;
+      setFeedback({
+        type: "ok",
+        text: `Đã đồng bộ nhóm ${r.groupCode}: cập nhật ${r.updatedProducts}/${r.processedProducts} mẫu (+${r.createdVariants} size mới, ${r.hiddenVariants} ẩn, ${r.reactivatedVariants} bật lại${r.switchedToInheritCount > 0 ? `, ${r.switchedToInheritCount} mẫu chuyển sang inherit` : ""}).`,
+      });
+      setSyncDialogGroup(null);
+      await reloadGroups();
+    } catch (err) {
+      setSyncError(err instanceof Error ? err.message : "Lỗi thực thi đồng bộ.");
+    } finally {
+      setSyncExecuting(false);
+    }
   }
 
   function addSizeRow() {
@@ -189,24 +344,39 @@ export function PurchasingGroupsManager({
     setNewDisplaySizeInput("");
   }
 
-  async function handleSaveDefaultSizes() {
+  async function handleSaveDefaultSizes(openSyncAfter = false) {
     if (!sizesDialogGroup) return;
     setSavingSizes(true);
     setFeedback(null);
+    const targetGroup = sizesDialogGroup;
     try {
-      const res = await fetch(`/api/purchasing/groups/${sizesDialogGroup.id}/sizes`, {
+      const payload: Record<string, unknown> = { sizes: sizeRows };
+      if (!openSyncAfter && saveSyncAction === "sync_inherit") {
+        payload.sync = {
+          mode: "add_missing",
+          scope: "inherit_only",
+          switchSelectedToInherit: false,
+        };
+      }
+      const res = await fetch(`/api/purchasing/groups/${targetGroup.id}/sizes`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ sizes: sizeRows }),
+        body: JSON.stringify(payload),
       });
       const data = await res.json();
       if (!res.ok || !data.success) throw new Error(data.errorMessage || "Không thể lưu kích thước mặc định.");
+      const syncMsg = data.syncResult
+        ? ` Đã đồng bộ ${data.syncResult.updatedProducts} mẫu inherit (+${data.syncResult.createdVariants} size mới, ${data.syncResult.hiddenVariants} ẩn).`
+        : "";
       setFeedback({
         type: "ok",
-        text: `Đã lưu ${sizeRows.length} kích thước mặc định cho nhóm ${sizesDialogGroup.code} (không ghi đè sản phẩm cũ).`,
+        text: `Đã lưu ${sizeRows.length} kích thước mặc định cho nhóm ${targetGroup.code}.${syncMsg}`,
       });
       setSizesDialogGroup(null);
       await reloadGroups();
+      if (openSyncAfter) {
+        await openSyncDialog(targetGroup);
+      }
     } catch (err) {
       setFeedback({ type: "error", text: err instanceof Error ? err.message : "Có lỗi xảy ra." });
     } finally {
@@ -288,9 +458,16 @@ export function PurchasingGroupsManager({
                       <TableCell className="font-medium">{g.name}</TableCell>
                       <TableCell className="text-right tabular-nums">{g.sortOrder}</TableCell>
                       <TableCell className="text-right tabular-nums">
-                        {g.activeProductCount}
-                        {g.productCount > g.activeProductCount && (
-                          <span className="text-xs text-muted-foreground"> / {g.productCount}</span>
+                        <div>
+                          {g.activeProductCount}
+                          {g.productCount > g.activeProductCount && (
+                            <span className="text-xs text-muted-foreground"> / {g.productCount}</span>
+                          )}
+                        </div>
+                        {g.productCount > 0 && (
+                          <div className="text-[10px] text-muted-foreground">
+                            {g.inheritProductCount} kế thừa · {g.customProductCount} riêng
+                          </div>
                         )}
                       </TableCell>
                       <TableCell>
@@ -315,6 +492,15 @@ export function PurchasingGroupsManager({
                         <div className="inline-flex items-center gap-1">
                           <Button variant="outline" size="sm" onClick={() => openSizesDialog(g)}>
                             <Ruler className="mr-1 size-3.5" /> Size
+                          </Button>
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            onClick={() => void openSyncDialog(g)}
+                            disabled={g.productCount === 0}
+                            title="Xem trước và đồng bộ kích thước nhóm xuống các mẫu"
+                          >
+                            <RefreshCw className="mr-1 size-3.5" /> Đồng bộ
                           </Button>
                           <Button variant="ghost" size="icon-sm" onClick={() => openEditDialog(g)} title="Sửa nhóm">
                             <Pencil className="size-4" />
@@ -516,12 +702,285 @@ export function PurchasingGroupsManager({
             )}
           </div>
 
-          <DialogFooter>
+          <div className="space-y-2 rounded-md border bg-muted/30 p-2.5 text-xs">
+            <div className="font-medium">Sau khi lưu kích thước mặc định:</div>
+            <label className="flex cursor-pointer items-center gap-2">
+              <input
+                type="radio"
+                name="saveSyncAction"
+                checked={saveSyncAction === "none"}
+                onChange={() => setSaveSyncAction("none")}
+              />
+              <span>Chỉ cập nhật kích thước mặc định của nhóm</span>
+            </label>
+            <label className="flex cursor-pointer items-center gap-2">
+              <input
+                type="radio"
+                name="saveSyncAction"
+                checked={saveSyncAction === "sync_inherit"}
+                onChange={() => setSaveSyncAction("sync_inherit")}
+              />
+              <span>
+                Tự động đồng bộ các mẫu chế độ kế thừa (inherit:{" "}
+                <strong>{sizesDialogGroup?.inheritProductCount ?? 0}</strong> mẫu)
+              </span>
+            </label>
+          </div>
+
+          <DialogFooter className="flex-wrap gap-2">
             <Button type="button" variant="outline" onClick={() => setSizesDialogGroup(null)}>
               Hủy
             </Button>
-            <Button type="button" onClick={handleSaveDefaultSizes} disabled={savingSizes}>
+            {(sizesDialogGroup?.productCount ?? 0) > 0 && (
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={() => void handleSaveDefaultSizes(true)}
+                disabled={savingSizes}
+              >
+                Lưu &amp; xem trước đồng bộ
+              </Button>
+            )}
+            <Button type="button" onClick={() => void handleSaveDefaultSizes(false)} disabled={savingSizes}>
               {savingSizes ? "Đang lưu..." : "Lưu kích thước"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Group Size Synchronization Dialog (HOTFIX-04) */}
+      <Dialog open={Boolean(syncDialogGroup)} onOpenChange={(open) => !open && setSyncDialogGroup(null)}>
+        <DialogContent className="sm:max-w-2xl max-h-[90vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>Đồng bộ kích thước nhóm — {syncDialogGroup?.code}</DialogTitle>
+          </DialogHeader>
+
+          <div className="space-y-4 text-xs">
+            {/* Sync Mode */}
+            <div className="space-y-2 rounded-lg border p-3">
+              <div className="font-semibold text-sm">1. Chế độ đồng bộ</div>
+              <label className="flex cursor-pointer items-start gap-2">
+                <input
+                  type="radio"
+                  name="syncMode"
+                  className="mt-0.5"
+                  checked={syncMode === "add_missing"}
+                  onChange={() => void handleSyncOptionChange({ mode: "add_missing" })}
+                />
+                <span>
+                  <strong>Bổ sung kích thước còn thiếu (Khuyến nghị)</strong> — Chỉ thêm các size nhóm chưa có trên mẫu. Giữ nguyên size riêng và không tự bật lại size đã ẩn thủ công.
+                </span>
+              </label>
+              <label className="flex cursor-pointer items-start gap-2">
+                <input
+                  type="radio"
+                  name="syncMode"
+                  className="mt-0.5"
+                  checked={syncMode === "replace_with_group"}
+                  onChange={() => void handleSyncOptionChange({ mode: "replace_with_group" })}
+                />
+                <span>
+                  <strong>Thay thế bằng kích thước nhóm</strong> — Bật đầy đủ size nhóm và ẩn (không xóa cứng) các size nằm ngoài nhóm.
+                </span>
+              </label>
+              {syncMode === "replace_with_group" && (
+                <div
+                  role="alert"
+                  className="flex items-start gap-2 rounded-md border border-amber-300 bg-amber-50 p-2 text-amber-900 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-200"
+                >
+                  <AlertTriangle className="mt-0.5 size-4 shrink-0" />
+                  <span>
+                    Cảnh báo: Chế độ thay thế sẽ ẩn các kích thước tùy chỉnh không có trong nhóm (không hard-delete) và bật lại các size nhóm đang bị ẩn trên mẫu được chọn. Hãy kiểm tra kỹ Preview bên dưới trước khi xác nhận.
+                  </span>
+                </div>
+              )}
+            </div>
+
+            {/* Sync Scope */}
+            <div className="space-y-2 rounded-lg border p-3">
+              <div className="font-semibold text-sm">2. Phạm vi mẫu áp dụng</div>
+              <div className="flex flex-wrap gap-3">
+                <label className="flex cursor-pointer items-center gap-1.5">
+                  <input
+                    type="radio"
+                    name="syncScope"
+                    checked={syncScope === "inherit_only"}
+                    onChange={() => void handleSyncOptionChange({ scope: "inherit_only" })}
+                  />
+                  <span>Chỉ mẫu kế thừa (inherit)</span>
+                </label>
+                <label className="flex cursor-pointer items-center gap-1.5">
+                  <input
+                    type="radio"
+                    name="syncScope"
+                    checked={syncScope === "all_products"}
+                    onChange={() => void handleSyncOptionChange({ scope: "all_products" })}
+                  />
+                  <span>Tất cả mẫu trong nhóm</span>
+                </label>
+                <label className="flex cursor-pointer items-center gap-1.5">
+                  <input
+                    type="radio"
+                    name="syncScope"
+                    checked={syncScope === "selected_products"}
+                    onChange={() => void handleSyncOptionChange({ scope: "selected_products" })}
+                  />
+                  <span>Chọn từng mẫu cụ thể</span>
+                </label>
+              </div>
+              <label className="flex cursor-pointer items-center gap-2 pt-1 text-muted-foreground">
+                <input
+                  type="checkbox"
+                  checked={switchToInherit}
+                  onChange={(e) => void handleSyncOptionChange({ switchInherit: e.target.checked })}
+                />
+                <span>
+                  Chuyển các mẫu trong phạm vi sang chế độ <strong>kế thừa (inherit)</strong> để tự động đồng bộ về sau
+                </span>
+              </label>
+            </div>
+
+            {syncError && (
+              <div role="alert" className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-destructive">
+                {syncError}
+              </div>
+            )}
+
+            {/* Preview Summary */}
+            {previewLoading && !syncPreview ? (
+              <div className="flex items-center justify-center gap-2 py-8 text-muted-foreground">
+                <Loader2 className="size-4 animate-spin" /> Đang phân tích dữ liệu nhóm...
+              </div>
+            ) : syncPreview ? (
+              <div className="space-y-3">
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                  <div className="rounded-md border bg-muted/30 p-2 text-center">
+                    <div className="text-[10px] text-muted-foreground">Tổng mẫu / Chọn</div>
+                    <div className="text-sm font-bold tabular-nums">
+                      {syncPreview.totalProductsInGroup} / {syncPreview.selectedProductCount}
+                    </div>
+                  </div>
+                  <div className="rounded-md border bg-muted/30 p-2 text-center">
+                    <div className="text-[10px] text-muted-foreground">Kế thừa / Riêng</div>
+                    <div className="text-sm font-bold tabular-nums">
+                      {syncPreview.inheritProductCount} / {syncPreview.customProductCount}
+                    </div>
+                  </div>
+                  <div className="rounded-md border bg-primary/10 p-2 text-center">
+                    <div className="text-[10px] text-primary">Variant sẽ tạo mới</div>
+                    <div className="text-sm font-bold tabular-nums text-primary">
+                      +{syncPreview.variantsToCreateCount}
+                    </div>
+                  </div>
+                  <div className="rounded-md border bg-muted/30 p-2 text-center">
+                    <div className="text-[10px] text-muted-foreground">Đổi trạng thái / Giữ nguyên</div>
+                    <div className="text-sm font-bold tabular-nums">
+                      {syncPreview.variantsToHideCount + syncPreview.variantsToReactivateCount} /{" "}
+                      {syncPreview.productsUnchangedCount}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="text-[11px] text-muted-foreground">
+                  Size mặc định đang bật ({syncPreview.activeGroupSizes.length}):{" "}
+                  <span className="font-mono text-foreground">
+                    {syncPreview.activeGroupSizes.map((s) => s.size).join(", ") || "(Chưa có)"}
+                  </span>
+                </div>
+
+                <div className="max-h-64 space-y-1.5 overflow-y-auto rounded-lg border p-2">
+                  {syncPreview.items.map((item) => {
+                    const checked = syncSelectedIds.has(item.productId);
+                    return (
+                      <div
+                        key={item.productId}
+                        className={`flex items-start justify-between gap-2 rounded border p-2 ${
+                          item.inScope ? "bg-background" : "bg-muted/20 opacity-60"
+                        }`}
+                      >
+                        <div className="flex items-start gap-2 min-w-0">
+                          {syncScope === "selected_products" && (
+                            <input
+                              type="checkbox"
+                              className="mt-0.5 size-4"
+                              checked={checked}
+                              onChange={() => {
+                                const next = new Set(syncSelectedIds);
+                                if (next.has(item.productId)) next.delete(item.productId);
+                                else next.add(item.productId);
+                                void handleSyncOptionChange({ selectedIds: next });
+                              }}
+                            />
+                          )}
+                          <div className="min-w-0 space-y-0.5">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="font-medium">{item.productName}</span>
+                              <Badge variant={item.currentSizeMode === "inherit" ? "default" : "outline"} className="text-[10px]">
+                                {item.currentSizeMode}
+                              </Badge>
+                              {item.willSwitchToInherit && (
+                                <Badge variant="secondary" className="text-[10px]">
+                                  → inherit
+                                </Badge>
+                              )}
+                            </div>
+                            <div className="flex flex-wrap gap-1.5 text-[11px]">
+                              {item.toCreate.length > 0 && (
+                                <span className="font-mono text-emerald-700 dark:text-emerald-400">
+                                  +Tạo: {item.toCreate.map((s) => s.size).join(", ")}
+                                </span>
+                              )}
+                              {item.toReactivate.length > 0 && (
+                                <span className="font-mono text-blue-700 dark:text-blue-400">
+                                  Bật lại: {item.toReactivate.map((s) => s.size).join(", ")}
+                                </span>
+                              )}
+                              {item.toHide.length > 0 && (
+                                <span className="font-mono text-amber-700 dark:text-amber-400">
+                                  Ẩn: {item.toHide.map((s) => s.size).join(", ")}
+                                </span>
+                              )}
+                              {item.skippedInactive.length > 0 && (
+                                <span className="text-muted-foreground">
+                                  (Giữ ẩn: {item.skippedInactive.join(", ")})
+                                </span>
+                              )}
+                              {item.inScope && !item.needsChange && (
+                                <span className="text-muted-foreground">Đã đủ kích thước, không cần cập nhật</span>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            ) : null}
+          </div>
+
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => setSyncDialogGroup(null)}>
+              Hủy
+            </Button>
+            <Button
+              type="button"
+              variant={syncMode === "replace_with_group" ? "destructive" : "default"}
+              disabled={
+                syncExecuting ||
+                previewLoading ||
+                !syncPreview ||
+                syncPreview.productsNeedingChangeCount === 0
+              }
+              onClick={() => void handleExecuteSync()}
+            >
+              {syncExecuting ? (
+                <>
+                  <Loader2 className="mr-1.5 size-4 animate-spin" /> Đang đồng bộ...
+                </>
+              ) : (
+                `Xác nhận đồng bộ (${syncPreview?.productsNeedingChangeCount ?? 0} mẫu)`
+              )}
             </Button>
           </DialogFooter>
         </DialogContent>

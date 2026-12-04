@@ -56,6 +56,7 @@ export async function PATCH(
     let name: string | undefined;
     let sortOrder: number | undefined;
     let isActive: boolean | undefined;
+    let sizeMode: "inherit" | "custom" | undefined;
     let sizes: SizeInput[] | undefined;
     let imageBuffer: Buffer | null = null;
 
@@ -65,6 +66,10 @@ export async function PATCH(
       if (form.has("name")) name = String(form.get("name")).trim();
       if (form.has("sortOrder")) sortOrder = Number(form.get("sortOrder")) || 0;
       if (form.has("isActive")) isActive = form.get("isActive") === "true";
+      if (form.has("sizeMode")) {
+        const sm = String(form.get("sizeMode"));
+        if (sm === "inherit" || sm === "custom") sizeMode = sm;
+      }
 
       const sizesRaw = form.get("sizesJson");
       if (typeof sizesRaw === "string" && sizesRaw.trim()) {
@@ -85,6 +90,7 @@ export async function PATCH(
       if (body.name !== undefined) name = String(body.name).trim();
       if (body.sortOrder !== undefined) sortOrder = Number(body.sortOrder) || 0;
       if (body.isActive !== undefined) isActive = Boolean(body.isActive);
+      if (body.sizeMode === "inherit" || body.sizeMode === "custom") sizeMode = body.sizeMode;
       if (body.sizes !== undefined) {
         const parsedSizes = z.array(sizeItemSchema).max(50).safeParse(body.sizes);
         if (!parsedSizes.success) {
@@ -103,6 +109,7 @@ export async function PATCH(
       name,
       sortOrder,
       isActive,
+      sizeMode,
       sizes,
       imageBuffer,
       actorId: gate.auth.user.id,

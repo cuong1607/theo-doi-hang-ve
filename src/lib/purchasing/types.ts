@@ -42,6 +42,8 @@ export interface ProductVariant {
   updatedAt: string;
 }
 
+export type ProductSizeMode = "inherit" | "custom";
+
 export interface PurchasingProduct {
   id: string;
   groupId: string;
@@ -52,6 +54,7 @@ export interface PurchasingProduct {
   thumbnailPath: string | null; // thumbnails/{group_id}/{product_id}.webp
   sortOrder: number;
   isActive: boolean;
+  sizeMode: ProductSizeMode;
   variants?: ProductVariant[];
   createdAt: string;
   updatedAt: string;

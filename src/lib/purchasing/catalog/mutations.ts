@@ -7,8 +7,10 @@
 import "server-only";
 
 import { randomUUID } from "node:crypto";
+import { revalidatePath } from "next/cache";
 
 import { createAdminClient } from "@/lib/supabase/admin";
+import type { ProductSizeMode } from "../types";
 import {
   buildOriginalImagePath,
   buildThumbnailImagePath,
@@ -182,6 +184,11 @@ export async function saveGroupDefaultSizes(groupId: string, sizes: readonly Siz
     .order("sort_order", { ascending: true });
 
   if (error) throw new CatalogError(`Lỗi lưu kích thước nhóm: ${error.message}`, 500, "db_error");
+  try {
+    revalidatePath("/apps/purchasing", "layout");
+  } catch {
+    // Non-fatal outside Next.js request lifecycle
+  }
   return data ?? [];
 }
 
@@ -235,11 +242,14 @@ export async function syncProductVariants(productId: string, sizes: readonly Siz
   const existingBySize = new Map((existing ?? []).map((v) => [v.size, v.id]));
   const keepSizes = new Set(clean.map((s) => s.size));
 
-  // Delete variants removed by admin
-  const toDeleteIds = (existing ?? []).filter((v) => !keepSizes.has(v.size)).map((v) => v.id);
-  if (toDeleteIds.length > 0) {
-    const { error: delErr } = await supabase.from("purchasing_variants").delete().in("id", toDeleteIds);
-    if (delErr) throw new CatalogError(`Lỗi cập nhật kích thước mẫu: ${delErr.message}`, 500, "db_error");
+  // Soft-hide variants removed by admin (NEVER hard-delete to preserve variant ID references)
+  const toHideIds = (existing ?? []).filter((v) => !keepSizes.has(v.size)).map((v) => v.id);
+  if (toHideIds.length > 0) {
+    const { error: hideErr } = await supabase
+      .from("purchasing_variants")
+      .update({ is_active: false })
+      .in("id", toHideIds);
+    if (hideErr) throw new CatalogError(`Lỗi cập nhật kích thước mẫu: ${hideErr.message}`, 500, "db_error");
   }
 
   // Upsert kept/new variants (preserving existing variant UUIDs!)
@@ -275,6 +285,7 @@ export async function createPurchasingProduct(input: {
   isActive?: boolean;
   sizes?: SizeInput[];
   useGroupDefaultSizes?: boolean;
+  sizeMode?: ProductSizeMode;
   imageBuffer?: Buffer | null;
   actorId: string;
 }) {
@@ -303,6 +314,10 @@ export async function createPurchasingProduct(input: {
     uploadedPaths = await uploadProcessedImageForProduct(input.groupId, productId, input.imageBuffer);
   }
 
+  const resolvedSizeMode: ProductSizeMode =
+    input.sizeMode ??
+    (input.sizes && input.sizes.length > 0 && input.useGroupDefaultSizes === false ? "custom" : "inherit");
+
   const { data: product, error } = await supabase
     .from("purchasing_products")
     .insert({
@@ -314,10 +329,11 @@ export async function createPurchasingProduct(input: {
       thumbnail_path: uploadedPaths?.thumbnailPath ?? null,
       sort_order: input.sortOrder ?? 0,
       is_active: input.isActive !== false,
+      size_mode: resolvedSizeMode,
       created_by: input.actorId,
       updated_by: input.actorId,
     })
-    .select("id, group_id, name, normalized_name, image_path, thumbnail_path, sort_order, is_active, created_at, updated_at")
+    .select("id, group_id, name, normalized_name, image_path, thumbnail_path, sort_order, is_active, size_mode, created_at, updated_at")
     .single();
 
   if (error) {
@@ -331,25 +347,35 @@ export async function createPurchasingProduct(input: {
     throw new CatalogError(`Không thể tạo mẫu phân loại: ${error.message}`, 500, "db_error");
   }
 
-  // Determine initial variants
+  // Determine initial variants:
+  // If inherit (or no custom sizes specified), read active group default sizes from DB
   let sizesToCreate: SizeInput[] = input.sizes ?? [];
-  if (sizesToCreate.length === 0 && input.useGroupDefaultSizes !== false) {
+  if (resolvedSizeMode === "inherit" && (sizesToCreate.length === 0 || input.useGroupDefaultSizes !== false)) {
     const { data: defaults } = await supabase
       .from("purchasing_group_sizes")
       .select("size, display_size, sort_order, is_active")
       .eq("group_id", input.groupId)
       .eq("is_active", true)
-      .order("sort_order", { ascending: true });
-    sizesToCreate = (defaults ?? []).map((d) => ({
-      size: d.size,
-      displaySize: d.display_size,
-      sortOrder: d.sort_order,
-      isActive: true,
-    }));
+      .order("sort_order", { ascending: true })
+      .order("size", { ascending: true });
+    if ((defaults ?? []).length > 0) {
+      sizesToCreate = (defaults ?? []).map((d) => ({
+        size: d.size,
+        displaySize: d.display_size,
+        sortOrder: d.sort_order,
+        isActive: true,
+      }));
+    }
   }
 
   if (sizesToCreate.length > 0) {
     await syncProductVariants(product.id, sizesToCreate);
+  }
+
+  try {
+    revalidatePath("/apps/purchasing", "layout");
+  } catch {
+    // Non-fatal outside Next.js request lifecycle
   }
 
   return product;
@@ -362,6 +388,7 @@ export async function updatePurchasingProduct(
     name?: string;
     sortOrder?: number;
     isActive?: boolean;
+    sizeMode?: ProductSizeMode;
     sizes?: SizeInput[];
     imageBuffer?: Buffer | null;
     actorId: string;
@@ -409,6 +436,7 @@ export async function updatePurchasingProduct(
   };
   if (input.sortOrder !== undefined) patch.sort_order = input.sortOrder;
   if (input.isActive !== undefined) patch.is_active = input.isActive;
+  if (input.sizeMode !== undefined) patch.size_mode = input.sizeMode;
   if (newPaths) {
     patch.image_path = newPaths.imagePath;
     patch.thumbnail_path = newPaths.thumbnailPath;
@@ -418,7 +446,7 @@ export async function updatePurchasingProduct(
     .from("purchasing_products")
     .update(patch)
     .eq("id", productId)
-    .select("id, group_id, name, normalized_name, image_path, thumbnail_path, sort_order, is_active, created_at, updated_at")
+    .select("id, group_id, name, normalized_name, image_path, thumbnail_path, sort_order, is_active, size_mode, created_at, updated_at")
     .single();
 
   if (updErr) {
@@ -448,6 +476,12 @@ export async function updatePurchasingProduct(
 
   if (input.sizes !== undefined) {
     await syncProductVariants(productId, input.sizes);
+  }
+
+  try {
+    revalidatePath("/apps/purchasing", "layout");
+  } catch {
+    // Non-fatal outside Next.js request lifecycle
   }
 
   return updated;
@@ -866,6 +900,7 @@ export async function executeImportItem(input: {
   createGroupIfMissing: boolean;
   productName: string;
   sizes: SizeInput[];
+  sizeMode?: ProductSizeMode;
   saveSizesAsGroupDefault?: boolean;
   duplicateAction: DuplicatePolicy;
   imageBuffer: Buffer;
@@ -920,7 +955,7 @@ export async function executeImportItem(input: {
   const canonical = canonicalProductNameKey(name);
   const { data: existing } = await supabase
     .from("purchasing_products")
-    .select("id, name")
+    .select("id, name, size_mode")
     .eq("group_id", group.id)
     .eq("normalized_name", canonical)
     .maybeSingle();
@@ -929,21 +964,28 @@ export async function executeImportItem(input: {
     if (input.duplicateAction === "skip") {
       return { outcome: "skipped", productId: existing.id, groupId: group.id, groupCode: group.code, productName: existing.name };
     }
+    // Preserve custom sizes on re-import unless Admin explicitly requested custom override with update_all
+    const shouldUpdateSizes =
+      input.duplicateAction === "update_all" &&
+      (existing.size_mode === "inherit" || input.sizeMode === "custom") &&
+      input.sizes.length > 0;
     await updatePurchasingProduct(existing.id, {
       imageBuffer: input.imageBuffer,
-      sizes: input.duplicateAction === "update_all" ? input.sizes : undefined,
+      sizes: shouldUpdateSizes ? input.sizes : undefined,
       actorId: input.actorId,
     });
     return { outcome: "updated", productId: existing.id, groupId: group.id, groupCode: group.code, productName: existing.name };
   }
 
   // 3. Create new product (handling race condition 23505 idempotently)
+  const resolvedImportSizeMode: ProductSizeMode = input.sizeMode ?? "inherit";
   try {
     const created = await createPurchasingProduct({
       groupId: group.id,
       name,
       sizes: input.sizes,
-      useGroupDefaultSizes: input.sizes.length === 0,
+      sizeMode: resolvedImportSizeMode,
+      useGroupDefaultSizes: resolvedImportSizeMode === "inherit",
       imageBuffer: input.imageBuffer,
       actorId: input.actorId,
     });

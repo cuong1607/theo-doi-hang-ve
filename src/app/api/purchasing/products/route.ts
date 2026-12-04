@@ -77,6 +77,7 @@ export async function POST(req: NextRequest) {
     let sortOrder = 0;
     let isActive = true;
     let useGroupDefaultSizes = true;
+    let sizeMode: "inherit" | "custom" | undefined;
     let sizes: SizeInput[] = [];
     let imageBuffer: Buffer | null = null;
 
@@ -87,6 +88,8 @@ export async function POST(req: NextRequest) {
       sortOrder = Number(form.get("sortOrder") ?? "0") || 0;
       isActive = form.get("isActive") !== "false";
       useGroupDefaultSizes = form.get("useGroupDefaultSizes") !== "false";
+      const rawSm = String(form.get("sizeMode") ?? "");
+      if (rawSm === "inherit" || rawSm === "custom") sizeMode = rawSm;
 
       const sizesRaw = form.get("sizesJson");
       if (typeof sizesRaw === "string" && sizesRaw.trim()) {
@@ -108,6 +111,7 @@ export async function POST(req: NextRequest) {
       sortOrder = Number(body.sortOrder ?? 0) || 0;
       isActive = body.isActive !== false;
       useGroupDefaultSizes = body.useGroupDefaultSizes !== false;
+      if (body.sizeMode === "inherit" || body.sizeMode === "custom") sizeMode = body.sizeMode;
       if (Array.isArray(body.sizes)) {
         const parsedSizes = z.array(sizeItemSchema).max(50).safeParse(body.sizes);
         if (!parsedSizes.success) {
@@ -131,6 +135,7 @@ export async function POST(req: NextRequest) {
       isActive,
       sizes,
       useGroupDefaultSizes,
+      sizeMode,
       imageBuffer,
       actorId: gate.auth.user.id,
     });

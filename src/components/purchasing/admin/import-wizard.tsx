@@ -318,6 +318,14 @@ export function PurchasingImportWizard({
 
         try {
           const sizes = parseSizesInput(groupSizesText[row.groupCode] ?? "");
+          const groupSum = groupSummaries.find((g) => g.groupCode === row.groupCode);
+          const defaultKey = (groupSum?.defaultSizes ?? []).map((s) => s.size).join(",");
+          const chosenKey = sizes.map((s) => s.size).join(",");
+          const importSizeMode =
+            sizes.length === 0 || (defaultKey !== "" && chosenKey === defaultKey) || (defaultKey === "" && saveGroupSizes)
+              ? "inherit"
+              : "custom";
+
           const fd = new FormData();
           fd.set("image", row.file);
           fd.set("groupCode", row.groupCode);
@@ -325,6 +333,7 @@ export function PurchasingImportWizard({
           fd.set("createGroupIfMissing", String(createMissingGroups));
           fd.set("saveSizesAsGroupDefault", String(saveGroupSizes));
           fd.set("duplicateAction", row.duplicateAction);
+          fd.set("sizeMode", importSizeMode);
           fd.set("sizesJson", JSON.stringify(sizes));
 
           const res = await fetch("/api/purchasing/import/execute", {

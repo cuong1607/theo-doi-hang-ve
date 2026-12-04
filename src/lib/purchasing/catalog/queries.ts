@@ -14,6 +14,8 @@ import { normalizePatternName } from "./normalizers";
 export interface PurchasingGroupWithDetails extends ProductGroup {
   productCount: number;
   activeProductCount: number;
+  inheritProductCount: number;
+  customProductCount: number;
   defaultSizes: GroupSizeTemplate[];
 }
 
@@ -109,7 +111,7 @@ export async function listPurchasingGroups(opts: {
       .select("id, group_id, size, display_size, sort_order, is_active, created_at, updated_at")
       .order("sort_order", { ascending: true })
       .order("size", { ascending: true }),
-    supabase.from("purchasing_products").select("group_id, is_active"),
+    supabase.from("purchasing_products").select("group_id, is_active, size_mode"),
   ]);
 
   if (groupsRes.error) throw new Error(`Lỗi tải danh sách nhóm: ${groupsRes.error.message}`);
@@ -131,11 +133,13 @@ export async function listPurchasingGroups(opts: {
     sizesByGroup.set(row.group_id, list);
   }
 
-  const counts = new Map<string, { total: number; active: number }>();
+  const counts = new Map<string, { total: number; active: number; inherit: number; custom: number }>();
   for (const p of productsRes.data ?? []) {
-    const cur = counts.get(p.group_id) ?? { total: 0, active: 0 };
+    const cur = counts.get(p.group_id) ?? { total: 0, active: 0, inherit: 0, custom: 0 };
     cur.total += 1;
     if (p.is_active) cur.active += 1;
+    if (p.size_mode === "inherit") cur.inherit += 1;
+    else cur.custom += 1;
     counts.set(p.group_id, cur);
   }
 
@@ -149,7 +153,7 @@ export async function listPurchasingGroups(opts: {
       const nameFold = normalizePatternName(g.name);
       if (!codeFold.includes(qFold) && !nameFold.includes(qFold)) continue;
     }
-    const c = counts.get(g.id) ?? { total: 0, active: 0 };
+    const c = counts.get(g.id) ?? { total: 0, active: 0, inherit: 0, custom: 0 };
     result.push({
       id: g.id,
       code: g.code,
@@ -160,6 +164,8 @@ export async function listPurchasingGroups(opts: {
       updatedAt: g.updated_at,
       productCount: c.total,
       activeProductCount: c.active,
+      inheritProductCount: c.inherit,
+      customProductCount: c.custom,
       defaultSizes: sizesByGroup.get(g.id) ?? [],
     });
   }
@@ -174,46 +180,55 @@ export async function listPurchasingProducts(params: ListProductsParams = {}): P
   const page = Math.max(1, Math.floor(params.page ?? 1));
   const pageSize = Math.min(100, Math.max(1, Math.floor(params.pageSize ?? 24)));
 
-  const [groupsRes, productsRes, variantsRes] = await Promise.all([
+  const [groupsRes, productsRes] = await Promise.all([
     supabase.from("purchasing_groups").select("id, code, name, sort_order, is_active"),
     (() => {
       let q = supabase
         .from("purchasing_products")
-        .select("id, group_id, name, normalized_name, image_path, thumbnail_path, sort_order, is_active, created_at, updated_at");
+        .select("id, group_id, name, normalized_name, image_path, thumbnail_path, sort_order, is_active, size_mode, created_at, updated_at");
       if (params.groupId) q = q.eq("group_id", params.groupId);
       if (effectiveStatus === "active") q = q.eq("is_active", true);
       else if (effectiveStatus === "inactive") q = q.eq("is_active", false);
       return q;
     })(),
-    supabase
-      .from("purchasing_variants")
-      .select("id, product_id, size, display_size, sort_order, is_active, created_at, updated_at")
-      .order("sort_order", { ascending: true })
-      .order("size", { ascending: true }),
   ]);
 
   if (productsRes.error) throw new Error(`Lỗi tải danh mục mẫu: ${productsRes.error.message}`);
 
+  // Fetch variants chunked by product_id so we NEVER hit PostgREST's 1,000-row cap
+  const allProductIds = (productsRes.data ?? []).map((p) => p.id);
+  const variantsByProduct = new Map<string, ProductVariant[]>();
+  const CHUNK = 100;
+  for (let i = 0; i < allProductIds.length; i += CHUNK) {
+    const slice = allProductIds.slice(i, i + CHUNK);
+    let vq = supabase
+      .from("purchasing_variants")
+      .select("id, product_id, size, display_size, sort_order, is_active, created_at, updated_at")
+      .in("product_id", slice)
+      .order("sort_order", { ascending: true })
+      .order("size", { ascending: true });
+    if (!allowInactive) vq = vq.eq("is_active", true);
+    const { data: vRows, error: vErr } = await vq;
+    if (vErr) throw new Error(`Lỗi tải kích thước mẫu: ${vErr.message}`);
+    for (const v of vRows ?? []) {
+      const list = variantsByProduct.get(v.product_id) ?? [];
+      list.push({
+        id: v.id,
+        productId: v.product_id,
+        size: v.size,
+        displaySize: v.display_size,
+        sortOrder: v.sort_order,
+        isActive: v.is_active,
+        createdAt: v.created_at,
+        updatedAt: v.updated_at,
+      });
+      variantsByProduct.set(v.product_id, list);
+    }
+  }
+
   const groupMap = new Map(
     (groupsRes.data ?? []).map((g) => [g.id, { code: g.code, name: g.name, sortOrder: g.sort_order, isActive: g.is_active }])
   );
-
-  const variantsByProduct = new Map<string, ProductVariant[]>();
-  for (const v of variantsRes.data ?? []) {
-    if (!allowInactive && !v.is_active) continue;
-    const list = variantsByProduct.get(v.product_id) ?? [];
-    list.push({
-      id: v.id,
-      productId: v.product_id,
-      size: v.size,
-      displaySize: v.display_size,
-      sortOrder: v.sort_order,
-      isActive: v.is_active,
-      createdAt: v.created_at,
-      updatedAt: v.updated_at,
-    });
-    variantsByProduct.set(v.product_id, list);
-  }
 
   const qFold = params.search?.trim() ? normalizePatternName(params.search.trim()) : "";
   const sizeFilter = params.size?.trim() ?? "";
@@ -257,6 +272,7 @@ export async function listPurchasingProducts(params: ListProductsParams = {}): P
       originalUrl: p.image_path ? buildAssetProxyUrl(p.id, "original", p.updated_at) : null,
       sortOrder: p.sort_order,
       isActive: p.is_active,
+      sizeMode: p.size_mode === "inherit" ? "inherit" : "custom",
       variants,
       createdAt: p.created_at,
       updatedAt: p.updated_at,
@@ -302,7 +318,7 @@ export async function getPurchasingProductById(
 
   const { data: p, error } = await supabase
     .from("purchasing_products")
-    .select("id, group_id, name, normalized_name, image_path, thumbnail_path, sort_order, is_active, created_at, updated_at")
+    .select("id, group_id, name, normalized_name, image_path, thumbnail_path, sort_order, is_active, size_mode, created_at, updated_at")
     .eq("id", productId)
     .maybeSingle();
 
@@ -354,6 +370,7 @@ export async function getPurchasingProductById(
     originalUrl: p.image_path ? buildAssetProxyUrl(p.id, "original", p.updated_at) : null,
     sortOrder: p.sort_order,
     isActive: p.is_active,
+    sizeMode: p.size_mode === "inherit" ? "inherit" : "custom",
     variants,
     createdAt: p.created_at,
     updatedAt: p.updated_at,
@@ -367,21 +384,37 @@ export async function listDistinctCatalogSizes(opts: {
   const supabase = createAdminClient();
   const allowInactive = opts.allowInactive === true;
 
-  let query = supabase.from("purchasing_variants").select("size, is_active, product_id");
-  if (!allowInactive) query = query.eq("is_active", true);
-
-  const [varRes, prodRes] = await Promise.all([
-    query,
-    opts.groupId
-      ? supabase.from("purchasing_products").select("id").eq("group_id", opts.groupId)
-      : Promise.resolve({ data: null }),
-  ]);
-
-  const allowedProductIds = prodRes.data ? new Set(prodRes.data.map((p) => p.id)) : null;
-  const set = new Set<string>();
-  for (const v of varRes.data ?? []) {
-    if (allowedProductIds && !allowedProductIds.has(v.product_id)) continue;
-    set.add(v.size);
+  let allowedProductIds: Set<string> | null = null;
+  if (opts.groupId) {
+    const { data: prodRows } = await supabase
+      .from("purchasing_products")
+      .select("id")
+      .eq("group_id", opts.groupId);
+    allowedProductIds = new Set((prodRows ?? []).map((p) => p.id));
+    if (allowedProductIds.size === 0) return [];
   }
+
+  // Paginate so distinct sizes never truncate at 1,000 variants
+  const set = new Set<string>();
+  const PAGE = 1000;
+  let from = 0;
+  while (true) {
+    let query = supabase
+      .from("purchasing_variants")
+      .select("size, product_id")
+      .order("id", { ascending: true })
+      .range(from, from + PAGE - 1);
+    if (!allowInactive) query = query.eq("is_active", true);
+    const { data, error } = await query;
+    if (error) break;
+    const rows = data ?? [];
+    for (const v of rows) {
+      if (allowedProductIds && !allowedProductIds.has(v.product_id)) continue;
+      set.add(v.size);
+    }
+    if (rows.length < PAGE) break;
+    from += PAGE;
+  }
+
   return Array.from(set).sort((a, b) => a.localeCompare(b, "vi"));
 }

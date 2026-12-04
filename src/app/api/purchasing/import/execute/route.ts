@@ -37,6 +37,8 @@ export async function POST(req: NextRequest) {
     const productName = String(form.get("productName") ?? "").trim();
     const createGroupIfMissing = form.get("createGroupIfMissing") === "true";
     const saveSizesAsGroupDefault = form.get("saveSizesAsGroupDefault") === "true";
+    const rawSizeMode = String(form.get("sizeMode") ?? "");
+    const sizeMode = rawSizeMode === "custom" ? "custom" : rawSizeMode === "inherit" ? "inherit" : undefined;
     const rawPolicy = String(form.get("duplicateAction") ?? "skip");
     const policyParsed = duplicatePolicySchema.safeParse(rawPolicy);
     const duplicateAction: DuplicatePolicy = policyParsed.success ? policyParsed.data : "skip";
@@ -57,6 +59,7 @@ export async function POST(req: NextRequest) {
       createGroupIfMissing,
       productName,
       sizes,
+      sizeMode,
       saveSizesAsGroupDefault,
       duplicateAction,
       imageBuffer,
