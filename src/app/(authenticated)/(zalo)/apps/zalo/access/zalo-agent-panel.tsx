@@ -14,10 +14,12 @@ export function ZaloAgentPanel({
   links,
   shops,
   grantedShopIds,
+  canManageShops = false,
 }: {
   links: Array<{ id: string; zaloUserId: string; status: string; linkedAt: string }>;
   shops: Array<{ id: string; name: string }>;
   grantedShopIds: string[];
+  canManageShops?: boolean;
 }) {
   const [code, setCode] = useState<{ code: string; expiresAt: string } | null>(null);
   const [selected, setSelected] = useState(new Set(grantedShopIds));
@@ -72,12 +74,13 @@ export function ZaloAgentPanel({
 
       <section className="space-y-2 rounded-lg border p-4" aria-label="Quyền shop">
         <h2 className="font-medium">2. Shop trợ lý được trả lời cho bạn</h2>
-        <p className="text-sm text-muted-foreground">Mặc định không có shop nào. Câu hỏi về shop chưa chọn sẽ bị từ chối.</p>
+        <p className="text-sm text-muted-foreground">Quyền shop chỉ áp dụng khi hỏi về Shopee. Quản trị viên quản lý quyền; câu hỏi về hàng về và công nợ dùng quyền nghiệp vụ hiện có.</p>
         <div className="grid gap-1 sm:grid-cols-2">
           {shops.map((s) => (
             <label key={s.id} className="flex items-center gap-2 text-sm">
               <input
                 type="checkbox"
+                disabled={!canManageShops || pending}
                 checked={selected.has(s.id)}
                 onChange={(e) => {
                   const next = new Set(selected);
@@ -90,7 +93,7 @@ export function ZaloAgentPanel({
             </label>
           ))}
         </div>
-        <Button size="sm" disabled={pending} onClick={() => run(() => setMyAgentShops({ shopIds: [...selected] }))}>
+        <Button size="sm" disabled={!canManageShops || pending} onClick={() => run(() => setMyAgentShops({ shopIds: [...selected] }))}>
           Lưu quyền shop
         </Button>
       </section>

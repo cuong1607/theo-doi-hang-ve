@@ -42,7 +42,7 @@ export const APP_REGISTRY: readonly AppDefinition[] = [
     id: "accounting",
     name: "Theo dõi hàng về",
     subtitle: "Kế toán & vận hành",
-    description: "Hàng về, hóa đơn, công nợ nhà cung cấp, giá vốn và thanh toán.",
+    description: "Hàng về, hóa đơn, công nợ nhà cung cấp và thanh toán.",
     icon: "warehouse",
     accent: "accounting",
     href: "/dashboard",
@@ -56,7 +56,7 @@ export const APP_REGISTRY: readonly AppDefinition[] = [
     id: "shopee",
     name: "Phân tích Shopee",
     subtitle: "Marketplace Intelligence",
-    description: "Quảng cáo, phân tích sản phẩm, tín hiệu sức khỏe và trợ lý AI.",
+    description: "Quảng cáo, phân tích sản phẩm và tín hiệu sức khỏe.",
     icon: "store-chart",
     accent: "shopee",
     href: "/apps/shopee",
@@ -112,16 +112,14 @@ export const APP_REGISTRY: readonly AppDefinition[] = [
     routePrefixes: ["/apps/marketing"],
   },
   {
-    // ZALO PERSONAL Phase 03. Hidden unless ZALO_PERSONAL_DASHBOARD_ENABLED, the role
-    // may use it (admin / staff) AND the user owns a connection or holds a grant
-    // (data gate passed to hubApps by the server, see app-shell.tsx).
+    // Unified OA module. Each page and action checks its feature permission.
     id: "zalo",
-    name: "Trợ lý Zalo AI",
-    subtitle: "Zalo cá nhân",
-    description: "Kết nối Zalo cá nhân, nhóm được phép theo dõi, lịch sử hội thoại và trạng thái đồng bộ.",
+    name: "Zalo OA",
+    subtitle: "Trợ lý & thông báo",
+    description: "Một nơi quản lý OA, hỏi đáp nghiệp vụ, báo cáo, liên kết tài khoản và lịch sử xử lý.",
     icon: "message-circle",
     accent: "zalo",
-    href: "/apps/zalo/personal",
+    href: "/apps/zalo",
     enabled: true,
     permission: "app:zalo",
     whenDenied: "hide",
@@ -131,8 +129,8 @@ export const APP_REGISTRY: readonly AppDefinition[] = [
   {
     id: "system",
     name: "Quản trị hệ thống",
-    subtitle: "Người dùng & thông báo",
-    description: "Tài khoản người dùng, phân quyền và cài đặt thông báo Zalo.",
+    subtitle: "Người dùng & phân quyền",
+    description: "Quản lý tài khoản và phân quyền sử dụng hệ thống.",
     icon: "settings",
     accent: "system",
     href: "/users",

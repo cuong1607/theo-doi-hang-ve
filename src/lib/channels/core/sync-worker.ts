@@ -126,15 +126,15 @@ export class SyncWorker {
     const slices: SliceReport[] = [];
     for (;;) {
       const left = budgetMs - (this.clock() - started);
-      // Start a slice only when a FULL slice budget still fits: a slice's last
-      // step may run past its own deadline, and the platform kills the whole
-      // invocation at maxDuration (60 s) — leave the rest to the next one.
-      if (left < this.config.sliceTimeBudgetMs) return { recovered, slices, stoppedBy: "time" };
+      // Admit short slices into the remaining budget instead of discarding
+      // the last 10–20 seconds. The server wiring caps each API at 8 seconds
+      // without inline retries; the 45-second burst keeps a platform margin.
+      if (left < Math.min(this.config.sliceTimeBudgetMs, 10_000)) return { recovered, slices, stoppedBy: "time" };
       const report = await this.runOne(left);
       if (!report) {
         // SHOPEE-ADS-2: a job due in a few seconds (stagger jitter) is waited for inside the
         // budget instead of being left for the next scheduler minute. Off by default (idleWaitMs 0).
-        const wait = await this.nextDueWithin(Math.min(this.idleWaitMs, left - this.config.sliceTimeBudgetMs));
+        const wait = await this.nextDueWithin(Math.min(this.idleWaitMs, left - Math.min(this.config.sliceTimeBudgetMs, 10_000)));
         if (wait === null) return { recovered, slices, stoppedBy: "empty" };
         await new Promise((resolve) => setTimeout(resolve, wait));
         continue;
@@ -176,7 +176,7 @@ export class SyncWorker {
     if (!job) return null;
     const started = this.clock();
     const lease = new JobLease(this.db, job, this.workerId, this.now);
-    const budget = new ExecutionBudget({ timeMs: Math.min(this.config.sliceTimeBudgetMs, timeLeftMs), maxApiCalls: this.config.maxSliceApiCalls, clock: this.clock });
+    const budget = new ExecutionBudget({ timeMs: Math.min(this.config.sliceTimeBudgetMs, timeLeftMs, job.priority > 5 ? 8_000 : 10_000), maxApiCalls: this.config.maxSliceApiCalls, clock: this.clock });
     const progress = new JobProgress<unknown>(job, this.clock);
     progress.attachDbLatency(lease.dbLatency);
     progress.markRegion(this.region);

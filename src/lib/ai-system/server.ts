@@ -1,9 +1,5 @@
-// ============================================================
-// PHASE 05 — server wiring for the web channel. The actor ALWAYS comes from
-// the server session (getAuthContext → auth.getUser + profiles); the
-// service-role client and GEMINI_API_KEY stay here (server-only); the
-// browser only ever receives an AssistantResponse.
-// ============================================================
+// Shared assistant dependencies. Credentials remain server-only. Public web
+// ask endpoints are retired; OA requests resolve identity from signed events.
 import "server-only";
 
 import { notFound, redirect } from "next/navigation";
@@ -12,7 +8,7 @@ import { NextResponse } from "next/server";
 import { getAiConfig } from "@/lib/ai-assistant/config";
 import { FakeAiProvider } from "@/lib/ai-assistant/fake-provider";
 import { GeminiProvider } from "@/lib/ai-assistant/gemini-provider";
-import { getAuthContext, requireActiveUser } from "@/lib/auth/session";
+import { requireActiveUser } from "@/lib/auth/session";
 import { hasPermission } from "@/lib/auth/permissions";
 import { getShopeeFlags } from "@/lib/feature-flags";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -48,14 +44,9 @@ export function systemAssistantAvailable(role: Parameters<typeof hasPermission>[
 
 const json = (status: number, body: Record<string, unknown>) => NextResponse.json(body, { status, headers: { "Cache-Control": "no-store" } });
 
-/** Route handlers: flag (404) → session (401) → active + permission (403). */
+/** Retired web endpoints: questions are now accepted only through OA. */
 export async function authorizeSystemApi(): Promise<{ ok: true; userId: string } | { ok: false; response: NextResponse }> {
-  if (!getSystemAssistantConfig().webEnabled) return { ok: false, response: json(404, { success: false, error: "not_enabled", errorMessage: "Trợ lý hệ thống chưa được bật." }) };
-  const ctx = await getAuthContext();
-  if (ctx.status === "unauthenticated") return { ok: false, response: json(401, { success: false, error: "unauthenticated", errorMessage: "Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại." }) };
-  if (ctx.status === "inactive") return { ok: false, response: json(403, { success: false, error: "inactive", errorMessage: "Tài khoản đã bị vô hiệu hóa." }) };
-  if (!hasPermission(ctx.profile.role, "ai_system:use")) return { ok: false, response: json(403, { success: false, error: "forbidden", errorMessage: "Bạn không có quyền dùng Trợ lý hệ thống." }) };
-  return { ok: true, userId: ctx.user.id };
+  return { ok: false, response: json(410, { success: false, error: "moved_to_zalo_oa", errorMessage: "Hãy nhắn câu hỏi cho Zalo OA. Quản lý trợ lý tại /apps/zalo/assistant." }) };
 }
 
 /** Page: flag off → 404; no permission → 403 page. */

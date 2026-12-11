@@ -17,19 +17,12 @@ import { getHeartbeats, markHeartbeatError, markHeartbeatRun, markHeartbeatSucce
 import { mapWithConcurrency } from "../core/time-windows.ts";
 import { SyncWorker, type BurstReport } from "../core/sync-worker.ts";
 import { ShopeeClient } from "./client.ts";
-import { getShopeeConfig, ShopeeConfigError, type ShopeeConfig } from "./config.ts";
+import { getShopeeConfig, type ShopeeConfig } from "./config.ts";
 import { toJobFailure } from "./sync-errors.ts";
 import { JobTokenCache } from "./sync-instrumentation.ts";
-import { createShopeeRunnerFactory, hasDueSyncJobs, type ShopeeProviderSource } from "./sync-service.ts";
+import { hasDueSyncJobs } from "./sync-service.ts";
 import { ShopeeConnectionService } from "./token.ts";
 
-import { FixtureShopeeProductProvider, loadProductFixtures, RealShopeeProductProvider } from "./product-provider.ts";
-import { FixtureShopeeOrderProvider, loadOrderFixtures, RealShopeeOrderProvider } from "./order-provider.ts";
-import { FixtureShopeePaymentProvider, loadEscrowFixtures, RealShopeePaymentProvider } from "./payment-provider.ts";
-import { FixtureShopeeReturnProvider, loadReturnFixtures, RealShopeeReturnProvider } from "./return-provider.ts";
-import { FixtureShopeeIncomeProvider, RealShopeeIncomeProvider } from "./income-provider.ts";
-import { FixtureShopeeReturnLogisticsProvider, loadReturnLogisticsFixtures, RealShopeeReturnLogisticsProvider } from "./return-logistics-provider.ts";
-import { getShopeeProviderMode } from "./provider-mode.ts";
 import { getShopeeFlags } from "../../feature-flags.ts";
 import { activeAdsSyncTypes, activeSyncTypes } from "../core/sync-domains.ts";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -68,7 +61,7 @@ function getWorkerClient(config: ShopeeConfig): ShopeeClient {
     partnerId: config.partnerId,
     partnerKey: config.partnerKey,
     apiBaseUrl: config.apiBaseUrl,
-    maxRetries: 1,
+    maxRetries: 0,
     timeoutMs: WORKER_REQUEST_TIMEOUT_MS,
     sleep: (ms) => new Promise((resolve) => setTimeout(resolve, Math.min(ms, WORKER_MAX_RETRY_SLEEP_MS))),
   });
@@ -126,48 +119,20 @@ function workerLimits(rateLimitedRecently: boolean) {
   const adsActive = activeAdsSyncTypes(flags).length > 0;
   const ads = getAdsSyncConfig();
   const adsCap = rateLimitedRecently ? 1 : ads.globalApiConcurrency;
-  const onlyAds = adsActive && activeSyncTypes(flags).length === 0;
+  const modernOnly = (adsActive || activeProductAnalyticsSyncTypes(getProductAnalyticsSyncConfig()).length > 0) && activeSyncTypes(flags).length === 0;
   return {
     maxRunningAds: adsActive ? adsCap : null,
-    globalWorkers: onlyAds ? Math.max(config.globalWorkers, adsCap) : config.globalWorkers,
+    globalWorkers: rateLimitedRecently ? 1 : modernOnly && !process.env.SHOPEE_SYNC_GLOBAL_WORKERS ? 3 : config.globalWorkers,
     // stagger jitter must not cost a whole scheduler minute: wait for jobs due within it
     idleWaitMs: adsActive && ads.autoSyncEnabled ? (ads.jitterSeconds + 2) * 1000 : 0,
   };
 }
 
 export function getShopeeSyncWorker(limits: { maxRunningAds: number | null; globalWorkers: number; idleWaitMs: number } = workerLimits(false)): SyncWorker {
-  const config = { ...getSyncConfig(), globalWorkers: limits.globalWorkers };
+  const config = { ...getSyncConfig(), globalWorkers: limits.globalWorkers, maxRunningPerShop: 1, sliceTimeBudgetMs: Math.min(getSyncConfig().sliceTimeBudgetMs, 10_000) };
   const db = createAdminClient();
   const flags = getShopeeFlags();
-  const providers: ShopeeProviderSource = () => {
-    const { mode, problem } = getShopeeProviderMode();
-    if (problem) throw new ShopeeConfigError([problem]);
-    if (mode === "fixture") {
-      return {
-        mode,
-        order: new FixtureShopeeOrderProvider(loadOrderFixtures()),
-        product: new FixtureShopeeProductProvider(loadProductFixtures()),
-        payment: new FixtureShopeePaymentProvider(loadEscrowFixtures()),
-        return: new FixtureShopeeReturnProvider(loadReturnFixtures()),
-        income: new FixtureShopeeIncomeProvider({}),
-        returnLogistics: new FixtureShopeeReturnLogisticsProvider(loadReturnLogisticsFixtures()),
-      };
-    }
-    const { config: shopeeConfig, service } = getShopee();
-    const client = getWorkerClient(shopeeConfig);
-    const tokens = new JobTokenCache(service);
-    return {
-      mode,
-      order: new RealShopeeOrderProvider({ client, connections: tokens }),
-      product: new RealShopeeProductProvider({ client, connections: tokens }),
-      payment: new RealShopeePaymentProvider({ client, connections: tokens }),
-      return: new RealShopeeReturnProvider({ client, connections: tokens }),
-      income: new RealShopeeIncomeProvider({ client, connections: tokens }),
-      returnLogistics: new RealShopeeReturnLogisticsProvider({ client, connections: tokens }),
-    };
-  };
   const region = process.env.VERCEL_REGION ?? "local";
-  const legacyFactory = createShopeeRunnerFactory({ db, config, providers });
   return new SyncWorker({
     db,
     config,
@@ -177,7 +142,7 @@ export function getShopeeSyncWorker(limits: { maxRunningAds: number | null; glob
         ? adsRunnerHandle(job, budget, db)
         : isProductAnalyticsSyncType(job.sync_type)
           ? productAnalyticsRunnerHandle(job, budget, db)
-          : legacyFactory(job, budget),
+          : (() => { throw new JobRefusedError("legacy_module_disabled", "Luồng đơn hàng và giá vốn cũ đã ngừng sử dụng."); })(),
     // SHOPEE-ADS-0: only job types of active domains are claimed (legacy retired = none);
     // SHOPEE-ADS-1B: + the Ads READ jobs, only when SHOPEE_ADS_DATA_SOURCE=real
     // PRODUCT-ANALYTICS-2: + the isolated product analytics reads, only while their own flag is on
@@ -202,7 +167,7 @@ export async function runShopeeWorkerBursts(options: { bursts: number; timeBudge
   // SHOPEE-9A rate-limit circuit breaker: right after Shopee said "too many", run ONE burst only.
   const rateLimitedRecently = await recentlyRateLimited(db, config.rateLimitCooldownMinutes);
   const limits = workerLimits(rateLimitedRecently);
-  const bursts = rateLimitedRecently ? 1 : Math.max(1, Math.min(Math.max(options.bursts, limits.maxRunningAds ?? 1), limits.globalWorkers));
+  const bursts = rateLimitedRecently ? 1 : Math.max(1, Math.min(Math.max(options.bursts, limits.globalWorkers), limits.globalWorkers));
   try {
     await markHeartbeatRun(db, WORKER_HEARTBEAT).catch(() => undefined);
     const reports = await mapWithConcurrency(Array.from({ length: bursts }, (_, i) => i), bursts, () =>

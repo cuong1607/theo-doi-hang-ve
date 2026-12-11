@@ -20,9 +20,9 @@ export interface ProductAnalyticsSyncConfig {
   /** PRODUCT_EXTRA_INFO_SYNC_ENABLED (default false): product_extra_info_read (auxiliary snapshots). */
   extraInfoSyncEnabled: boolean;
   timeZone: string;
-  /** HOT: orders UPDATED in the last hotLookbackHours, every hotIntervalMinutes. */
+  /** HOT: incremental update_time since the last clean watermark, every hotIntervalMinutes. */
   hotIntervalMinutes: number;
-  hotLookbackHours: number;
+  hotOverlapMinutes: number;
   /** COLD safety net: orders updated in the last coldLookbackDays, at these VN times. */
   coldTimes: readonly string[];
   coldLookbackDays: number;
@@ -35,10 +35,10 @@ export interface ProductAnalyticsSyncConfig {
   extraInfoRetentionDays: number;
 }
 
-/** Below every Ads daily / hourly HOT read (Ads HOT = 2–5). */
+/** Today sales shares the live tier with daily Ads; history stays below hourly Ads. */
 export const PRODUCT_ANALYTICS_PRIORITY = {
-  manual: 6,
-  hot: 6,
+  manual: 3,
+  hot: 3,
   cold: 8,
   extraInfo: 9,
   backfill: 10,
@@ -59,14 +59,14 @@ export function getProductAnalyticsSyncConfig(env: Env = process.env): ProductAn
     salesSyncEnabled: bool(env.PRODUCT_SALES_SYNC_ENABLED, false),
     extraInfoSyncEnabled: bool(env.PRODUCT_EXTRA_INFO_SYNC_ENABLED, false),
     timeZone: "Asia/Ho_Chi_Minh",
-    hotIntervalMinutes: 30,
-    hotLookbackHours: 48,
+    hotIntervalMinutes: 10,
+    hotOverlapMinutes: 10,
     coldTimes: ["04:00", "16:00"],
     coldLookbackDays: 8,
     backfillDays: PRODUCT_ANALYTICS_BACKFILL_DAYS,
     backfillRetryMinutes: 60,
     extraInfoTimes: ["06:00", "18:00"],
-    callsPerSlice: 20,
+    callsPerSlice: 3,
     extraInfoRetentionDays: 90,
   };
 }

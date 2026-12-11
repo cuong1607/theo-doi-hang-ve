@@ -4,13 +4,14 @@
 // allowlist (PRODUCT_SALES_READ_ENDPOINTS), GET only, asserted before every
 // call. Transport / signing / retry come from the shared ShopeeClient.
 //
-// get_order_detail optional fields: item_list + pay_time ONLY. No buyer,
+// get_order_detail optional fields: item_list ONLY. No buyer,
 // recipient, note or package field is requested. (The endpoint still returns
-// a few base fields such as message_to_seller — the fact projection drops
-// them; nothing raw is stored.)
+// a few base fields such as message_to_seller — the transport allowlist drops
+// them before the reader returns; nothing raw is stored.)
 // ============================================================
 import type { ShopeeClient } from "../client.ts";
 import { ShopeeApiError } from "../errors.ts";
+import { isOrderReadPath, minimalOrderResponse } from "../order-privacy.ts";
 import type { ShopeeTokenSource } from "../token.ts";
 
 import { assertProductSalesReadRequest, PRODUCT_SALES_READ_ENDPOINTS } from "./read-only-policy.ts";
@@ -39,7 +40,7 @@ export const PRODUCT_SALES_MAX_WINDOW_SECONDS = 15 * 24 * 60 * 60;
 export const PRODUCT_SALES_PAGE_SIZE = 100;
 export const PRODUCT_SALES_DETAIL_BATCH = 50;
 export const PRODUCT_EXTRA_INFO_BATCH = 50;
-export const PRODUCT_SALES_DETAIL_FIELDS = "item_list,pay_time";
+export const PRODUCT_SALES_DETAIL_FIELDS = "item_list";
 
 export const PRODUCT_SALES_API = {
   list: "v2.order.get_order_list",
@@ -62,7 +63,7 @@ export class RealProductSalesReader implements ProductSalesReader {
     const accessToken = await this.connections.getValidAccessToken(ctx.shopId);
     try {
       const { data } = await this.client.request({ path, method: "GET", shop: { externalShopId: ctx.externalShopId, accessToken }, query, logShopId: ctx.shopId });
-      return data;
+      return isOrderReadPath(path) ? minimalOrderResponse(data) : data;
     } catch (err) {
       if (err instanceof ShopeeApiError) await this.connections.recordApiFailure(ctx.shopId, err);
       throw err;

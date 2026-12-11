@@ -1,3 +1,4 @@
+import { REPORT_DIVIDER, reportGroup } from "../zalo/report-text.ts";
 // Pure, DB-free types + message formatting for the SUPPLIER_DEBT_REPORT
 // event (Zalo "công nợ NCC" report). Zero "@/" imports so it runs under plain
 // `node --test`, same convention as daily-payment-summary-message.ts.
@@ -47,6 +48,7 @@ export function groupSupplierDebt(
   const map = new Map<string, SupplierDebtBucket>();
   for (const r of rows) {
     const remaining = Number(r.remaining_amount);
+    if (!(remaining > 0) || !Number.isFinite(remaining)) continue;
     let bucket = map.get(r.supplier_id);
     if (!bucket) {
       bucket = { supplierId: r.supplier_id, supplierName: r.supplier_name, invoices: [], supplierTotal: 0 };
@@ -59,7 +61,7 @@ export function groupSupplierDebt(
   return {
     date,
     suppliers,
-    invoiceCount: rows.length,
+    invoiceCount: suppliers.reduce((sum, s) => sum + s.invoices.length, 0),
     totalRemaining: suppliers.reduce((sum, s) => sum + s.supplierTotal, 0),
   };
 }
@@ -74,12 +76,12 @@ export function formatSupplierDebtReportMessages(
 ): string[] {
   if (report.suppliers.length === 0) return [SUPPLIER_DEBT_EMPTY_MESSAGE];
 
-  const title = `CÔNG NỢ NCC ${formatDateVN(report.date)}`;
-  const footer = ["", "TỔNG CÒN NỢ:", formatMoneyVN(report.totalRemaining)];
+  const title = `💰 CÔNG NỢ NCC ${formatDateVN(report.date)}`;
+  const footer = ["", REPORT_DIVIDER, "🔴 TỔNG CÒN NỢ:", formatMoneyVN(report.totalRemaining)];
 
   const lines: Line[] = [];
-  for (const s of report.suppliers) {
-    lines.push({ text: s.supplierName, supplier: s.supplierName, continuable: false });
+  for (const [index, s] of report.suppliers.entries()) {
+    lines.push({ text: reportGroup(index, s.supplierName), supplier: s.supplierName, continuable: false });
     for (const inv of s.invoices) {
       lines.push({ text: `- ${formatDateVN(inv.invoiceDate)}: ${formatMoneyVN(inv.remaining)}`, supplier: s.supplierName, continuable: true });
     }

@@ -3,6 +3,7 @@ import type { NextRequest } from "next/server";
 import { createServerClient } from "@supabase/ssr";
 
 import { getShopeeFlags, isLegacyShopeeApi, isLegacyShopeePage, legacyRedirectTarget } from "@/lib/feature-flags";
+import { isRetiredPersonalApi } from "@/lib/zalo/oa-navigation";
 
 // ============================================================
 // First line of defense, on every request (pages, RSC navigations, API):
@@ -73,6 +74,10 @@ export async function proxy(request: NextRequest) {
   } = await supabase.auth.getUser();
 
   const { pathname, search } = request.nextUrl;
+  // Retire personal ingestion/replies as well as its UI, without deleting history.
+  if (isRetiredPersonalApi(pathname)) {
+    return NextResponse.json({ ok: false, error: "zalo_personal_retired", message: "Hệ thống đã chuyển sang Zalo OA." }, { status: 410 });
+  }
   const isApi = pathname.startsWith("/api/");
   // Server Actions POST to the page URL. Never redirect them — a redirect
   // response can't be consumed as an action result. They authorize

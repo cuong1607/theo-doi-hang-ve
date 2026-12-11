@@ -29,9 +29,10 @@ test("formatOutstandingAlertMessage: single SKU, near_empty — spec's exact exa
   assert.equal(
     message,
     [
-      "CẢNH BÁO HÀNG SẮP HẾT",
+      "🟠 CẢNH BÁO HÀNG SẮP HẾT",
       "",
-      "NCC: Bích Đại",
+      "🏭 NCC: Bích Đại",
+      "━━━━━━━━━━━━━━",
       "SKU: GA160",
       "Sản phẩm: Ga chống thấm 1m6",
       "SL hóa đơn: 100",
@@ -56,9 +57,10 @@ test("formatOutstandingAlertMessage: single SKU, over_received — spec's exact 
   assert.equal(
     message,
     [
-      "CẢNH BÁO CẦN XUẤT BÙ",
+      "🔴 CẢNH BÁO CẦN XUẤT BÙ",
       "",
-      "NCC: Bích Đại",
+      "🏭 NCC: Bích Đại",
+      "━━━━━━━━━━━━━━",
       "SKU: GA160",
       "Sản phẩm: Ga chống thấm 1m6",
       "SL hóa đơn: 100",
@@ -79,10 +81,10 @@ test("formatOutstandingAlertMessage: multiple SKUs for the same supplier — bat
   assert.equal(
     message,
     [
-      "CẢNH BÁO HÀNG",
+      "⚠️ CẢNH BÁO HÀNG",
       "",
-      "Bích Đại",
-      "",
+      "🏭 Bích Đại",
+      "━━━━━━━━━━━━━━",
       "- GA160: còn 12",
       "- GOI4565: còn 8",
       "- THAM001: cần xuất bù -2",

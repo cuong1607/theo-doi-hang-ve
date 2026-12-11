@@ -51,7 +51,7 @@ async function handle(request: Request) {
     const db = createAdminClient();
     // SHOPEE-ADS-0: only active domains are scheduled; retired types are cancelled (history kept)
     const flags = getShopeeFlags();
-    const tick = await runShopeeSchedulerTick(db, { config, providerMode: mode, syncTypes: activeSyncTypes(flags), retiredSyncTypes: retiredSyncTypes(flags) });
+    const tick = await runShopeeSchedulerTick(db, { config, providerMode: mode, syncTypes: activeSyncTypes(flags), retiredSyncTypes: retiredSyncTypes(flags), preserveHistory: process.env.SHOPEE_PRESERVE_HISTORY !== "false" });
     console.info(
       JSON.stringify({
         source: "sync-scheduler",

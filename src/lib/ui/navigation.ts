@@ -27,14 +27,16 @@ export const PAGE_TITLES: Record<string, string> = {
   "/inventory/costs": "Giá vốn",
   "/shopee/ads": "Quảng cáo Shopee",
   "/users": "Người dùng",
-  "/settings/notifications": "Cài đặt thông báo",
+  "/apps/zalo/notifications": "Cài đặt thông báo",
   "/settings/shopee": "Tích hợp Shopee",
   // APP-SHELL-1 (the shell header falls back to the app's nav item, then the app name)
   "/shopee/product-analytics": "Phân tích sản phẩm",
-  "/settings/zalo-agent": "Trợ lý Zalo (thử nghiệm)",
+  "/apps/zalo/access": "Liên kết & quyền truy cập",
   "/products/combos": "Combo sản phẩm",
   "/apps/shopee": "Tổng quan",
-  "/apps/shopee/ai": "Trợ lý phân tích",
+  "/apps/zalo": "Tổng quan OA",
+  "/apps/zalo/assistant": "Trợ lý nghiệp vụ",
+  "/apps/zalo/history": "Lịch sử hỏi đáp",
 };
 
 export function pageTitleFor(pathname: string, fallback: string): string {

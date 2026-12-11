@@ -1,17 +1,12 @@
-// ============================================================
-// SHOPEE-PRODUCT-ANALYTICS-1 (part B): server wiring of the conversation
-// service — Supabase store, Zalo outbound sender, analyst provider.
-// The Zalo-specific code stays in src/lib/zalo; the service only sees the
-// OutboundSender interface.
-// ============================================================
+// OA webhook wiring: authenticated conversation store, unified assistant, OA sender.
 import "server-only";
 
 import { createAdminClient } from "@/lib/supabase/admin";
-import { buildSupplierDebtReport } from "@/lib/notifications/supplier-debt-report";
-import { formatSupplierDebtReportMessages } from "@/lib/notifications/supplier-debt-report-message";
 import { sendZaloTextMessage } from "@/lib/zalo/messages";
 
-import { getProductAnalyst } from "../product-analyst/server.ts";
+import { DisabledProductAnalyst } from "../product-analyst/provider.ts";
+import { getSystemAssistantDeps } from "../ai-system/server.ts";
+import { answerThroughChannel, oaAdapter } from "../ai-system/channels.ts";
 import type { ConversationDeps, OutboundSender } from "./service.ts";
 import { SupabaseConversationStore } from "./supabase-store.ts";
 
@@ -26,11 +21,14 @@ export const zaloOutboundSender: OutboundSender = {
 };
 
 export function getConversationDeps(): ConversationDeps {
-  // PA-4: the orchestrator only when AI_PRODUCT_ANALYST_ENABLED + AI_PRODUCT_ANALYST_ZALO_ENABLED
+  // OA business questions use the shared read-only assistant, never the old analyst.
   return {
     store: new SupabaseConversationStore(createAdminClient()),
     sender: zaloOutboundSender,
-    analyst: getProductAnalyst("zalo"),
-    supplierDebtReport: async () => formatSupplierDebtReportMessages(await buildSupplierDebtReport()),
+    analyst: new DisabledProductAnalyst(),
+    oaAssistant: async ({ zaloUserId, question }) => {
+      const result = await answerThroughChannel(oaAdapter, getSystemAssistantDeps(), { zaloUserId }, question);
+      return result.ok ? result.output.parts : ["Trợ lý nghiệp vụ trên OA chưa được bật. Vui lòng liên hệ quản trị viên."];
+    },
   };
 }

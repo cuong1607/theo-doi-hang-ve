@@ -45,6 +45,10 @@ interface DebtOverview {
 }
 
 async function debtOverview(ctx: ToolContext, f: { from: string; to: string; supplierId: string | null; status: string | null; search: string | null }): Promise<DebtOverview> {
+  if (f.status === "open") {
+    const values = await Promise.all(["unpaid", "partial"].map((status) => debtOverview(ctx, { ...f, status })));
+    return values.reduce((a, r) => ({ total_final_amount: a.total_final_amount + Number(r.total_final_amount), total_paid_amount: a.total_paid_amount + Number(r.total_paid_amount), total_remaining_amount: a.total_remaining_amount + Number(r.total_remaining_amount), open_invoice_count: a.open_invoice_count + Number(r.open_invoice_count) }), { total_final_amount: 0, total_paid_amount: 0, total_remaining_amount: 0, open_invoice_count: 0 });
+  }
   const { data, error } = await ctx.db.rpc("get_debt_overview", { p_from_date: f.from, p_to_date: f.to, p_supplier_id: f.supplierId, p_status: f.status, p_search: f.search }).maybeSingle<DebtOverview>();
   if (error) throw new ToolReadError("get_debt_overview", error.message);
   return data ?? { total_final_amount: 0, total_paid_amount: 0, total_remaining_amount: 0, open_invoice_count: 0 };
@@ -55,7 +59,7 @@ async function debtOverview(ctx: ToolContext, f: { from: string; to: string; sup
 const payablesArgs = z
   .object({
     supplier: nameArg("Tên hoặc mã nhà cung cấp (tùy chọn)").optional(),
-    includeSettled: z.boolean().default(false).describe("true = liệt kê cả NCC đã trả hết"),
+    includeSettled: z.literal(false).default(false).describe("Chỉ báo cáo hóa đơn còn dư nợ; không gồm hóa đơn đã trả hết"),
   })
   .strict();
 
@@ -67,13 +71,14 @@ interface SupplierDebtRow {
   supplier_paid_total: number;
   supplier_remaining_total: number;
   supplier_open_invoice_count: number;
+  invoices: Array<{ invoice: string; date: string; remaining: string }>;
 }
 
 export const getSupplierPayables: SystemToolDefinition<z.infer<typeof payablesArgs>> = {
   name: "get_supplier_payables",
   title: "Công nợ nhà cung cấp",
   description:
-    "Công nợ phải trả nhà cung cấp HIỆN TẠI (toàn bộ hóa đơn đến nay): tổng phải trả, đã trả, còn nợ, số hóa đơn chưa trả xong; danh sách NCC còn nợ nhiều nhất. Dùng cho: còn nợ NCC bao nhiêu, nợ ai nhiều nhất, NCC X còn nợ bao nhiêu.",
+    "Công nợ nhà cung cấp HIỆN TẠI: chỉ hóa đơn còn dư nợ lớn hơn 0 đến hôm nay, gồm chưa trả và trả một phần. Không cộng hóa đơn đã trả hết. Tổng dư nợ, số hóa đơn và NCC còn nợ nhiều nhất.",
   module: "payables",
   sensitivity: "financial",
   requiredPermissions: ["debt:view"],
@@ -86,24 +91,48 @@ export const getSupplierPayables: SystemToolDefinition<z.infer<typeof payablesAr
     const sup = await supplierOf(ctx, args.supplier);
     if (!sup.ok) return sup.result;
     const today = vnToday(ctx.now);
-    let q = ctx.db.from("v_supplier_debt_summary").select("supplier_id, supplier_code, supplier_name, supplier_final_total, supplier_paid_total, supplier_remaining_total, supplier_open_invoice_count").order("supplier_remaining_total", { ascending: false });
-    if (sup.supplier) q = q.eq("supplier_id", sup.supplier.id);
-    else if (!args.includeSettled) q = q.gt("supplier_remaining_total", 0);
-    const limit = Math.min(ctx.maxRows, this.maxRows);
-    const [{ data, error }, overview, updatedAt] = await Promise.all([q.range(0, limit - 1), debtOverview(ctx, { from: ALL_TIME_FROM, to: today, supplierId: sup.supplier?.id ?? null, status: null, search: null }), payablesUpdatedAt(ctx)]);
-    if (error) throw new ToolReadError("v_supplier_debt_summary", error.message);
-    const rows = (data ?? []) as SupplierDebtRow[];
-    const scope = { supplier_id: sup.supplier?.id ?? null, include_settled: args.includeSettled, to: today };
-    const coverage = `Toàn bộ hóa đơn đến ${dmy(today)}${sup.supplier ? ` · NCC ${sup.supplier.name}` : ""}`;
-    const source = { label: "Công nợ NCC", origin: "view v_supplier_debt_summary + RPC get_debt_overview", href: sup.supplier ? `/debts?supplier=${sup.supplier.id}` : "/debts", readAt: ctx.now.toISOString(), dataUpdatedAt: updatedAt, freshness: "manual_entry" as const, coverage };
-    const caveats = [NO_DUE_DATE, "Chỉ gồm hóa đơn và thanh toán đã nhập vào hệ thống; số tiền đã gồm VAT / chiết khấu theo cách tính của hóa đơn."];
-    const totals = { invoiced: vnd(overview.total_final_amount), paid: vnd(overview.total_paid_amount), remaining: vnd(overview.total_remaining_amount), open_invoices: Number(overview.open_invoice_count) };
-    const list = rows.map((r) => ({ supplier: `${r.supplier_name} (${r.supplier_code})`, invoiced: vnd(r.supplier_final_total), paid: vnd(r.supplier_paid_total), remaining: vnd(r.supplier_remaining_total), open_invoices: r.supplier_open_invoice_count }));
+    // Read every open invoice before limiting the display: totals must never
+    // include settled invoices, overpayments or only the first API page.
+    const buckets = new Map<string, SupplierDebtRow>();
+    let invoiced = 0, paid = 0, remaining = 0, invoiceCount = 0;
+    for (let offset = 0; ; offset += 1000) {
+      let q = ctx.db.from("v_invoice_debt")
+        .select("invoice_id, invoice_no, invoice_date, supplier_id, supplier_code, supplier_name, final_amount, paid_amount, remaining_amount")
+        .gt("remaining_amount", 0).lte("invoice_date", today)
+        .order("invoice_date").order("invoice_id").range(offset, offset + 999).abortSignal(ctx.signal);
+      if (sup.supplier) q = q.eq("supplier_id", sup.supplier.id);
+      const { data, error } = await q;
+      if (error) throw new ToolReadError("v_invoice_debt", error.message);
+      for (const r of data ?? []) {
+        const debt = Number(r.remaining_amount);
+        if (!(debt > 0)) continue;
+        const total = Number(r.final_amount), settled = Number(r.paid_amount);
+        if (![debt, total, settled].every(Number.isFinite)) throw new ToolReadError("công nợ không hợp lệ");
+        const bucket: SupplierDebtRow = buckets.get(r.supplier_id) ?? { supplier_id: r.supplier_id, supplier_code: r.supplier_code, supplier_name: r.supplier_name, supplier_final_total: 0, supplier_paid_total: 0, supplier_remaining_total: 0, supplier_open_invoice_count: 0, invoices: [] };
+        bucket.supplier_final_total += total;
+        bucket.supplier_paid_total += settled;
+        bucket.supplier_remaining_total += debt;
+        bucket.supplier_open_invoice_count++;
+        bucket.invoices.push({ invoice: String(r.invoice_no), date: dmy(r.invoice_date), remaining: vnd(debt) });
+        buckets.set(r.supplier_id, bucket);
+        invoiced += total; paid += settled; remaining += debt; invoiceCount++;
+      }
+      if ((data?.length ?? 0) < 1000) break;
+    }
+    const all = [...buckets.values()].sort((a, b) => b.supplier_remaining_total - a.supplier_remaining_total || a.supplier_id.localeCompare(b.supplier_id));
+    const rows = all.slice(0, Math.min(ctx.maxRows, this.maxRows, 5));
+    const scope = { supplier_id: sup.supplier?.id ?? null, include_settled: false, to: today };
+    const coverage = `Chỉ hóa đơn còn dư nợ đến ${dmy(today)}${sup.supplier ? ` · NCC ${sup.supplier.name}` : ""}`;
+    const source = { label: "Công nợ NCC", origin: "view v_invoice_debt (remaining_amount > 0)", href: sup.supplier ? `/debts?supplier=${sup.supplier.id}` : "/debts", readAt: ctx.now.toISOString(), dataUpdatedAt: await payablesUpdatedAt(ctx), freshness: "manual_entry" as const, coverage };
+    const totals = { invoiced: vnd(invoiced), paid: vnd(paid), remaining: vnd(remaining), open_invoices: invoiceCount, suppliers: all.length };
+    const list = rows.map((r) => ({ supplier: `${r.supplier_name} (${r.supplier_code})`, invoiced: vnd(r.supplier_final_total), paid: vnd(r.supplier_paid_total), remaining: vnd(r.supplier_remaining_total), open_invoices: r.supplier_open_invoice_count, invoices: r.invoices.slice(0, 5) }));
     const lines = [
-      `${coverage}: phải trả ${totals.invoiced}, đã trả ${totals.paid}, còn nợ ${totals.remaining} (${totals.open_invoices} hóa đơn chưa trả xong).`,
-      ...(list.length ? [sup.supplier ? "Chi tiết:" : `NCC còn nợ nhiều nhất (${list.length}):`, ...list.map((s) => `• ${s.supplier}: còn nợ ${s.remaining} / phải trả ${s.invoiced}, ${s.open_invoices} HĐ chưa trả xong.`)] : ["Không có nhà cung cấp nào còn nợ."]),
+      `🔴 TỔNG CÒN PHẢI TRẢ: ${totals.remaining}\n📋 ${invoiceCount} hóa đơn còn nợ · ${all.length} nhà cung cấp\n📅 Tính đến ${dmy(today)}`,
+      ...list.map((s) => `${s.supplier}\nCòn nợ: ${s.remaining}\n${s.open_invoices} hóa đơn chưa trả hết\n${s.invoices.map((i) => `• HĐ ${i.invoice} · Ngày ${i.date}\n  Còn nợ: ${i.remaining}`).join("\n")}${s.open_invoices > s.invoices.length ? `\n… Còn ${s.open_invoices - s.invoices.length} hóa đơn khác của NCC này.` : ""}`),
+      ...(all.length > rows.length ? [`Còn ${all.length - rows.length} NCC khác; tổng phía trên đã gồm tất cả. Đang hiển thị ${rows.length} NCC còn nợ nhiều nhất.`] : []),
+      ...(!list.length ? ["✅ Không còn hóa đơn nào phải trả."] : []),
     ];
-    return done({ data: { as_of: dmy(today), totals, suppliers: list }, lines, source, rowCount: rows.length, caveats, scope, empty: Number(overview.open_invoice_count) === 0 && rows.length === 0 });
+    return done({ data: { as_of: dmy(today), totals, suppliers: list }, lines, source, rowCount: rows.length, caveats: [], scope, empty: !invoiceCount });
   },
 };
 
@@ -158,6 +187,7 @@ export const getInvoices: SystemToolDefinition<z.infer<typeof invoicesArgs>> = {
     let q = ctx.db.from("v_invoice_debt").select("invoice_no, invoice_date, supplier_name, supplier_code, final_amount, paid_amount, remaining_amount, payment_status", { count: "exact" }).gte("invoice_date", from).lte("invoice_date", to);
     if (sup.supplier) q = q.eq("supplier_id", sup.supplier.id);
     if (statuses) q = q.in("payment_status", statuses);
+    if (!args.invoiceNo && ["open", "unpaid", "partial"].includes(args.status)) q = q.gt("remaining_amount", 0);
     if (args.invoiceNo) q = q.ilike("invoice_no", escapeIlike(args.invoiceNo));
     const asc = args.order === "oldest";
     const limit = Math.min(ctx.maxRows, this.maxRows);
@@ -167,7 +197,7 @@ export const getInvoices: SystemToolDefinition<z.infer<typeof invoicesArgs>> = {
     const scope = { supplier_id: sup.supplier?.id ?? null, status: args.invoiceNo ? "any" : args.status, from, to, invoice_filter: !!args.invoiceNo };
     if (args.invoiceNo && !rows.length) return fail("not_found", `Không tìm thấy hóa đơn “${args.invoiceNo}”.`, scope);
     // totals of the SAME filtered set, by the screen's RPC (status "open" = unpaid + partial: remaining of paid is 0)
-    const overview = await debtOverview(ctx, { from, to, supplierId: sup.supplier?.id ?? null, status: statuses && statuses.length === 1 ? statuses[0]! : null, search: null });
+    const overview = await debtOverview(ctx, { from, to, supplierId: sup.supplier?.id ?? null, status: statuses?.length === 2 ? "open" : statuses?.[0] ?? null, search: null });
     const statusText = args.invoiceNo ? "" : args.status === "open" ? "chưa trả xong" : args.status === "all" ? "mọi trạng thái" : PAYMENT_STATUS_LABELS[args.status].toLowerCase();
     const coverage = [args.invoiceNo ? `Hóa đơn ${args.invoiceNo}` : `Hóa đơn ${statusText}`, `ngày HĐ: ${periodLabel}`, sup.supplier ? `NCC ${sup.supplier.name}` : null].filter(Boolean).join(" · ");
     const source = { label: "Hóa đơn & công nợ", origin: "view v_invoice_debt + RPC get_debt_overview", href: "/debts", readAt: ctx.now.toISOString(), dataUpdatedAt: await payablesUpdatedAt(ctx), freshness: "manual_entry" as const, coverage };

@@ -148,53 +148,28 @@ test("PURCHASING Phase 02: admin & staff open when enabled; hidden when flag off
   assert.equal(activeNavItemHref(visibleNav("purchasing", ctx()), "/apps/purchasing/import", ""), "/apps/purchasing/import");
 });
 
-test("ZALO PERSONAL Phase 03: 'Trợ lý Zalo AI' needs the role AND the data gate; viewer never; old menus unchanged", () => {
-  assert.equal(canAccessApp("admin", "zalo"), true);
-  assert.equal(canAccessApp("staff", "zalo"), true);
-  assert.equal(canAccessApp("viewer", "zalo"), false);
+test("Zalo OA has one home, independent of personal connections; operations remain scoped by role", () => {
+  assert.equal(getApp("zalo").name, "Zalo OA");
+  assert.equal(getApp("zalo").href, "/apps/zalo");
   for (const role of ["admin", "staff"] as const) {
-    assert.equal(hubApps(role, { zalo: true }).find((a) => a.id === "zalo")?.access, "open", role);
-    assert.equal(hubApps(role, { zalo: false }).some((a) => a.id === "zalo"), false, `${role}: hidden without connection / grant`);
+    assert.equal(hubApps(role).find((a) => a.id === "zalo")?.access, "open");
+    const hrefs = hrefsOf(visibleNav("zalo", ctx({ role })));
+    assert.ok(hrefs.includes("/apps/zalo/assistant") && hrefs.includes("/apps/zalo/access") && hrefs.includes("/apps/zalo/history"));
+    assert.equal(hrefs.includes("/apps/zalo/notifications"), role === "admin");
+    assert.ok(hrefs.every((h) => h.startsWith("/apps/zalo") && !h.includes("/personal")));
   }
-  assert.equal(hubApps("viewer", { zalo: true }).some((a) => a.id === "zalo"), false, "a gate never overrides the role");
-  assert.equal(appForPath("/apps/zalo/personal/conversations/abc"), "zalo");
-  assert.equal(appForPath("/api/zalo/webhook"), null, "Zalo OA webhook is not part of the app");
-  const nav = visibleNav("zalo", ctx({ role: "staff" }));
-  assert.deepEqual(hrefsOf(nav), ["/apps/zalo/personal", "/apps/zalo/personal/connections", "/apps/zalo/personal/groups", "/apps/zalo/personal/conversations", "/apps/zalo/personal/search", "/apps/zalo/personal/sync", "/apps/zalo/personal/ai"]);
   assert.deepEqual(visibleNav("zalo", ctx({ role: "viewer" })), []);
-  assert.equal(activeNavItemHref(nav, "/apps/zalo/personal/conversations/123"), "/apps/zalo/personal/conversations");
-  assert.equal(activeNavItemHref(nav, "/apps/zalo/personal"), "/apps/zalo/personal");
-  // the other apps' menus did not change
-  assert.deepEqual(hrefsOf(visibleNav("system", ctx())), ["/users", "/settings/notifications"]);
+  assert.equal(hubApps("viewer").some((a) => a.id === "zalo"), false);
+  assert.deepEqual(hrefsOf(visibleNav("system", ctx())), ["/users"]);
 });
 
-test("PHASE 06: 'Công việc' items only with AI_TASKS_ENABLED; exactly one active item for task pages", () => {
-  const nav = visibleNav("zalo", ctx({ role: "staff", aiTasksEnabled: true }));
-  const tasks = nav.find((g) => g.label === "Công việc")!;
-  assert.deepEqual(tasks.items.map((i) => i.href), [
-    "/apps/zalo/personal/tasks?view=pending",
-    "/apps/zalo/personal/tasks?view=mine",
-    "/apps/zalo/personal/tasks?view=overdue",
-    "/apps/zalo/personal/tasks",
-    "/apps/zalo/personal/notifications",
-    "/apps/zalo/personal/tasks/reminders",
-    "/apps/zalo/personal/tasks/preferences",
-  ]);
-  assert.equal(visibleNav("zalo", ctx({ role: "staff" })).some((g) => g.label === "Công việc"), false, "off by default");
-  assert.deepEqual(visibleNav("zalo", ctx({ role: "viewer", aiTasksEnabled: true })), []);
-  assert.equal(activeNavItemHref(nav, "/apps/zalo/personal/tasks", "view=overdue"), "/apps/zalo/personal/tasks?view=overdue");
-  assert.equal(activeNavItemHref(nav, "/apps/zalo/personal/tasks/2b1c", ""), "/apps/zalo/personal/tasks");
-  assert.equal(activeNavItemHref(nav, "/apps/zalo/personal/tasks/reminders", ""), "/apps/zalo/personal/tasks/reminders");
-});
-
-test("Phase 04.5: 'Trả lời AI' group only with PERSONAL_REPLY_ENABLED; active item per page", () => {
-  const nav = visibleNav("zalo", ctx({ role: "staff", aiReplyEnabled: true }));
-  const replies = nav.find((g) => g.label === "Trả lời AI")!;
-  assert.deepEqual(replies.items.map((i) => i.href), ["/apps/zalo/personal/replies", "/apps/zalo/personal/replies/outbound", "/apps/zalo/personal/replies/settings"]);
-  assert.equal(visibleNav("zalo", ctx({ role: "staff" })).some((g) => g.label === "Trả lời AI"), false, "off by default");
-  assert.deepEqual(visibleNav("zalo", ctx({ role: "viewer", aiReplyEnabled: true })), []);
-  assert.equal(activeNavItemHref(nav, "/apps/zalo/personal/replies/2b1c", ""), "/apps/zalo/personal/replies");
-  assert.equal(activeNavItemHref(nav, "/apps/zalo/personal/replies/settings", ""), "/apps/zalo/personal/replies/settings");
+test("personal feature flags cannot bring back scattered Zalo menus", () => {
+  const nav = visibleNav("zalo", ctx({ aiTasksEnabled: true, aiReplyEnabled: true }));
+  assert.ok(hrefsOf(nav).every((h) => !h.includes("/personal")));
+  assert.equal(activeNavItemHref(nav, "/apps/zalo/history"), "/apps/zalo/history");
+  assert.equal(activeNavItemHref(nav, "/apps/zalo/notifications"), "/apps/zalo/notifications");
+  assert.ok(!hrefsOf(visibleNav("accounting", ctx({ aiSystemEnabled: true }))).includes("/apps/accounting/assistant"));
+  assert.ok(!hrefsOf(visibleNav("shopee", ctx({ aiWebEnabled: true }))).includes("/apps/shopee/ai"));
 });
 
 test("post-login: plain sign-in → /apps, deep links kept, open redirects refused", () => {
@@ -232,11 +207,7 @@ test("nav visibility follows role + flags (legacy hidden while off, Ads flag, ad
   assert.ok(!viewer.includes("/receipts/new") && viewer.includes("/receipts"), "viewer: no 'Nhập hàng'");
   assert.ok(!hrefsOf(visibleNav("shopee", ctx({ role: "staff" }))).includes("/settings/shopee"), "staff: no shop connection settings");
   assert.deepEqual(visibleNav("system", ctx({ role: "staff" })), [], "staff: empty system nav (and no access)");
-  const ai = visibleNav("shopee", ctx()).flatMap((g) => g.items).find((i) => i.title === "Trợ lý phân tích");
-  assert.equal(ai?.soon, true, "assistant is 'Sắp có' until the web assistant is on for the user");
-  const live = visibleNav("shopee", ctx({ aiWebEnabled: true })).flatMap((g) => g.items).find((i) => i.title === "Trợ lý phân tích");
-  assert.equal(live?.soon, false, "PA-4: a normal link once AI_PRODUCT_ANALYST_ENABLED + _WEB_ENABLED and the role is in the rollout");
-  assert.equal(activeNavItemHref(visibleNav("shopee", ctx({ aiWebEnabled: true })), "/apps/shopee/ai", ""), "/apps/shopee/ai");
+  assert.ok(!hrefsOf(visibleNav("shopee", ctx({ aiWebEnabled: true }))).includes("/apps/shopee/ai"), "questions live on OA");
   // the default flags never re-enable the retired modules
   assert.equal(getShopeeFlags({}).legacyModulesEnabled, false);
 });

@@ -28,9 +28,10 @@ import {
   REQUEST_TIMEOUT_MS,
   RETRY_BASE_DELAY_MS,
 } from "./constants.ts";
-import { ShopeeApiError } from "./errors.ts";
+import { classifyShopeeError, ShopeeApiError } from "./errors.ts";
 import { signedQuery, unixSeconds } from "./signing.ts";
 import type { ShopeeEnvelope } from "./types.ts";
+import { isOrderReadPath, minimalOrderResponse } from "./order-privacy.ts";
 
 export type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
 
@@ -222,6 +223,7 @@ export class ShopeeClient {
     };
 
     const fail = (error: ShopeeApiError): never => {
+      if (isOrderReadPath(options.path)) error.message = "Không đọc được dữ liệu đơn hàng Shopee.";
       error.message = this.redact(error.message, options);
       this.log({
         ...logBase,
@@ -279,7 +281,8 @@ export class ShopeeClient {
       return fail(
         new ShopeeApiError({
           apiPath: options.path,
-          errorCode: errorCode || `http_${response.status}`,
+          errorCode: isOrderReadPath(options.path) ? `order_read_http_${response.status}` : errorCode || `http_${response.status}`,
+          category: isOrderReadPath(options.path) ? classifyShopeeError(errorCode, response.status) : undefined,
           message: (typeof data?.message === "string" && data.message) || `Shopee trả về HTTP ${response.status}.`,
           requestId,
           httpStatus: response.status,
@@ -289,6 +292,6 @@ export class ShopeeClient {
     }
 
     this.log({ ...logBase, ok: true, httpStatus: response.status, requestId, latencyMs: Date.now() - started });
-    return { data, requestId };
+    return { data: (isOrderReadPath(options.path) ? minimalOrderResponse(data) : data) as T, requestId };
   }
 }

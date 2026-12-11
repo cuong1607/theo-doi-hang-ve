@@ -59,7 +59,7 @@ export function periodArgFromQuestion(question: string, now: Date): PeriodArg | 
 function unsupportedTopic(q: string): UnsupportedTopic | null {
   if (/\b(sap ve|sap toi|du kien|bao gio (hang )?ve|khi nao (hang )?ve|bao gio giao|dang cham|bi cham|giao cham|ve cham|tre hen|dang van chuyen|dang tren duong)\b/.test(q)) return "expected_arrival";
   if (/\b(qua han|den han|tre han|han thanh toan|han tra)\b/.test(q)) return "overdue_payables";
-  if (/\b(danh sach don|ma don|don nao|chi tiet don|tung don)\b/.test(q)) return "order_list";
+  if (!/\bhoa don\b/.test(q) && /\b(danh sach don|ma don|don nao|chi tiet don|tung don)\b/.test(q)) return "order_list";
   if (/\b(ton kho|con trong kho|hang ton|so luong ton)\b/.test(q)) return "inventory";
   return null;
 }

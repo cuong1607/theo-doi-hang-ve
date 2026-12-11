@@ -1,3 +1,4 @@
+import { REPORT_DIVIDER, reportGroup } from "../zalo/report-text.ts";
 // Pure calculation-free helpers for the DAILY_PAYMENT_SUMMARY event: the
 // summary shape and message formatting. Kept in its own file with zero
 // DB/"@/" imports so it can run under plain `node --test` (unlike
@@ -44,10 +45,10 @@ function formatMoneyVN(n: number): string {
 // rendered here — the spec's own example message never shows them, only
 // per-invoice lines + supplier/grand totals.
 export function formatDailyPaymentSummaryMessage(summary: DailyPaymentSummary): string {
-  const lines: string[] = [`THANH TOÁN ${formatDateVN(summary.date)}`, ""];
+  const lines: string[] = [`💸 THANH TOÁN ${formatDateVN(summary.date)}`, ""];
 
-  for (const s of summary.suppliers) {
-    lines.push(s.supplierName);
+  for (const [index, s] of summary.suppliers.entries()) {
+    lines.push(REPORT_DIVIDER, reportGroup(index, s.supplierName));
     for (const inv of s.invoices) {
       lines.push(`- HĐ ${inv.invoiceNo}: ${formatMoneyVN(inv.amountPaid)}`);
     }
@@ -55,7 +56,7 @@ export function formatDailyPaymentSummaryMessage(summary: DailyPaymentSummary): 
     lines.push("");
   }
 
-  lines.push("TỔNG THANH TOÁN:");
+  lines.push(REPORT_DIVIDER, "✅ TỔNG THANH TOÁN:");
   lines.push(formatMoneyVN(summary.totalPaid));
 
   return lines.join("\n");

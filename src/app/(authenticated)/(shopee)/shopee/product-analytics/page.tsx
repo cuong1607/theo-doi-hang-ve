@@ -304,7 +304,7 @@ export default async function ProductAnalyticsPage({ searchParams }: { searchPar
                     <form action={queueProductAnalyticsRefresh}>
                       <input type="hidden" name="shopId" value={s.id} />
                       <input type="hidden" name="kind" value="sales" />
-                      <button type="submit" title="Xếp hàng 1 job đọc đơn hàng 48 giờ gần nhất" className="h-7 rounded-full border border-ads-border bg-card px-2.5 font-medium hover:bg-ads-surface-strong focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none">
+                      <button type="submit" title="Cập nhật dữ liệu đơn hàng tối giản từ mốc đồng bộ gần nhất" className="h-7 rounded-full border border-ads-border bg-card px-2.5 font-medium hover:bg-ads-surface-strong focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none">
                         Làm mới đơn
                       </button>
                     </form>
@@ -315,7 +315,7 @@ export default async function ProductAnalyticsPage({ searchParams }: { searchPar
           })}
         </ul>
         <p className="mt-3 text-xs text-muted-foreground">
-          “Bật đơn hàng” bật đồng bộ định kỳ (backfill 30 ngày, rồi đọc mỗi 30 phút). “Làm mới đơn” chỉ xếp hàng MỘT lần đọc đơn của 48 giờ gần nhất. Trình duyệt không gọi Shopee.
+          “Bật đơn hàng” cập nhật dữ liệu tối giản mỗi 10 phút, ưu tiên hôm nay; lịch sử 30 ngày được bổ sung ở nền. “Làm mới đơn” cập nhật từ mốc đồng bộ gần nhất. Không lưu thông tin khách hàng hoặc mã vận đơn.
         </p>
       </AdsSection>
     </div>

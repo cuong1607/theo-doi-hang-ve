@@ -5,8 +5,8 @@
 //                              → shopee_product_sales_facts (idempotent upsert,
 //                              an older provider update never overwrites a newer one)
 //     backfill  orders CREATED in the last 30 completed days + today (≤15-day windows)
-//     hot       orders UPDATED in the last 48 h, every 30 min — status changes of
-//               any order (whatever its create date) surface here: overlap is built in
+//     hot       orders UPDATED since the last clean watermark, every 10 min
+//               (10-minute overlap; first run seeds today)
 //     cold      orders UPDATED in the last 8 days, 04:00 / 16:00 VN (outage safety net)
 //   product_extra_info_read    get_item_extra_info (≤50) → shopee_product_extra_snapshots
 //                              twice a day; SNAPSHOT metrics only (semantics UNKNOWN)
@@ -18,11 +18,12 @@
 // Never writes to Shopee. Never runs from a page render.
 // ============================================================
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { minimalOrderResponse } from "../order-privacy.ts";
 
 import { continuation, type SliceInput, type SliceOutcome, type SyncJobRunner } from "../../core/sync-runner.ts";
 import type { SyncJobRow } from "../../core/sync-jobs.ts";
 import { splitTimeWindows, type TimeWindow } from "../../core/time-windows.ts";
-import { mapOrderToSalesFacts, type ProductSalesFactRow } from "../../../product-analytics/sales-facts.ts";
+import { mapOrderToSalesFacts, PRODUCT_SALES_FACT_KEYS, type ProductSalesFactRow } from "../../../product-analytics/sales-facts.ts";
 import { PRODUCT_ANALYTICS_LANES, PRODUCT_ANALYTICS_PRIORITY, type ProductAnalyticsSyncConfig } from "../../../product-analytics/config.ts";
 
 import { PRODUCT_EXTRA_INFO_BATCH, PRODUCT_SALES_DETAIL_BATCH, PRODUCT_SALES_MAX_WINDOW_SECONDS, type ProductSalesContext, type ProductSalesReader } from "./sales-reader.ts";
@@ -59,15 +60,22 @@ export interface SalesWindowPlan {
 }
 
 /** Which orders a job reads (pure; unit tested). */
-export function planSalesWindows(strategy: ProductSalesStrategy, now: Date, config: Pick<ProductAnalyticsSyncConfig, "backfillDays" | "hotLookbackHours" | "coldLookbackDays" | "timeZone">): SalesWindowPlan {
+export function planSalesWindows(strategy: ProductSalesStrategy, now: Date, config: Pick<ProductAnalyticsSyncConfig, "backfillDays" | "coldLookbackDays" | "timeZone"> & { hotOverlapMinutes?: number }, watermark?: string | null): SalesWindowPlan {
   const to = Math.floor(now.getTime() / 1000);
   if (strategy === "backfill") {
     const today = zonedDay(now, config.timeZone);
     const from = dayStartSeconds(today) - config.backfillDays * DAY_S;
     return { field: "create_time", windows: splitTimeWindows(from, to, PRODUCT_SALES_MAX_WINDOW_SECONDS) };
   }
-  const lookback = strategy === "cold" ? config.coldLookbackDays * DAY_S : config.hotLookbackHours * 3600;
-  return { field: "update_time", windows: splitTimeWindows(to - lookback, to, PRODUCT_SALES_MAX_WINDOW_SECONDS) };
+  if (strategy === "cold") return { field: "update_time", windows: splitTimeWindows(to - config.coldLookbackDays * DAY_S, to, PRODUCT_SALES_MAX_WINDOW_SECONDS) };
+  // First run seeds TODAY; historical coverage is filled by the separate backfill.
+  // A frozen upper bound is kept in the checkpoint, including across retries.
+  const previous = watermark ? Date.parse(watermark) / 1000 : NaN;
+  const from = Number.isFinite(previous) && previous <= to
+    ? Math.max(0, Math.floor(previous) - (config.hotOverlapMinutes ?? 10) * 60)
+    : dayStartSeconds(zonedDay(now, config.timeZone));
+  // Resume outages newest-first, but only advance the watermark after ALL windows.
+  return { field: "update_time", windows: splitTimeWindows(from, to, DAY_S).reverse() };
 }
 
 export interface ParsedOrderListPage {
@@ -102,7 +110,7 @@ export function parseSalesOrderListPage(raw: unknown): ParsedOrderListPage {
 }
 
 export function parseSalesOrderDetails(raw: unknown): { rows: ProductSalesFactRow[]; returnedSns: Set<string>; issues: Array<{ orderSn: string | null; reason: string }> } {
-  const response = envelope(raw, "get_order_detail");
+  const response = envelope(minimalOrderResponse(raw), "get_order_detail");
   const list = Array.isArray(response.order_list) ? response.order_list : [];
   const rows: ProductSalesFactRow[] = [];
   const returnedSns = new Set<string>();
@@ -165,7 +173,8 @@ export interface FactUpsertResult {
 export async function upsertProductSalesFacts(db: SupabaseClient, shopId: string, rows: ProductSalesFactRow[]): Promise<FactUpsertResult> {
   const total: FactUpsertResult = { inserted: 0, updated: 0, skippedStale: 0, productsCreated: 0 };
   for (let i = 0; i < rows.length; i += UPSERT_CHUNK) {
-    const { data, error } = await db.rpc("upsert_shopee_product_sales_facts", { p_shop_id: shopId, p_rows: rows.slice(i, i + UPSERT_CHUNK) }).single<{ inserted: number; updated: number; skipped_stale: number; products_created: number }>();
+    const safeRows = rows.slice(i, i + UPSERT_CHUNK).map((row) => Object.fromEntries(PRODUCT_SALES_FACT_KEYS.map((key) => [key, row[key]])));
+    const { data, error } = await db.rpc("upsert_shopee_product_sales_facts", { p_shop_id: shopId, p_rows: safeRows }).single<{ inserted: number; updated: number; skipped_stale: number; products_created: number }>();
     if (error || !data) throw new Error(`Không lưu được dữ liệu bán hàng sản phẩm: ${error?.message ?? "unknown"}`);
     total.inserted += data.inserted;
     total.updated += data.updated;
@@ -175,10 +184,10 @@ export async function upsertProductSalesFacts(db: SupabaseClient, shopId: string
   return total;
 }
 
-async function shopSettings(db: SupabaseClient, shopId: string): Promise<{ sales_sync_enabled: boolean; extra_info_enabled: boolean } | null> {
-  const { data, error } = await db.from("product_analytics_shop_settings").select("sales_sync_enabled, extra_info_enabled").eq("shop_id", shopId).maybeSingle();
+async function shopSettings(db: SupabaseClient, shopId: string): Promise<{ sales_sync_enabled: boolean; extra_info_enabled: boolean; sales_hot_watermark_at: string | null } | null> {
+  const { data, error } = await db.from("product_analytics_shop_settings").select("sales_sync_enabled, extra_info_enabled, sales_hot_watermark_at").eq("shop_id", shopId).maybeSingle();
   if (error) throw new Error(`Không đọc được cấu hình Product Analytics: ${error.message}`);
-  return (data as { sales_sync_enabled: boolean; extra_info_enabled: boolean } | null) ?? null;
+  return data;
 }
 
 const done = (failures: number, firstFailure: string | null, from: number | null, finishedAt: Date): SliceOutcome => ({
@@ -236,7 +245,7 @@ export class ProductSalesFactsReadRunner implements SyncJobRunner {
         return done(0, null, null, now());
       }
       const strategy = jobStrategy(job);
-      const plan = planSalesWindows(strategy === "manual" ? "hot" : strategy, now(), config);
+      const plan = planSalesWindows(strategy === "manual" ? "hot" : strategy, now(), config, settings?.sales_hot_watermark_at);
       progress.checkpoint = { strategy, field: plan.field, windows: plan.windows, windowIndex: 0, cursor: "", pending: [], pages: 0 };
       progress.meta.salesScope = { strategy, field: plan.field, from: new Date(plan.windows[0].from * 1000).toISOString(), to: new Date(plan.windows.at(-1)!.to * 1000).toISOString(), windows: plan.windows.length };
       if ((await lease.checkpoint(progress.toPatch())).cancelRequested) return { kind: "cancelled" };
@@ -263,7 +272,10 @@ export class ProductSalesFactsReadRunner implements SyncJobRunner {
         progress.incr("productsCreated", written.productsCreated);
         for (const issue of parsed.issues) progress.addFailure({ externalId: issue.orderSn, reason: issue.reason });
         const missing = batch.filter((sn) => !parsed.returnedSns.has(sn));
-        if (missing.length) progress.incr("ordersNotReturned", missing.length);
+        if (missing.length) {
+          progress.incr("ordersNotReturned", missing.length);
+          for (const sn of missing) progress.addFailure({ externalId: sn, reason: "Shopee chưa trả đủ dữ liệu đơn được yêu cầu." });
+        }
         cp.pending = cp.pending.slice(batch.length);
         if ((await lease.checkpoint(progress.toPatch())).cancelRequested) return { kind: "cancelled" };
         continue;
@@ -292,6 +304,11 @@ export class ProductSalesFactsReadRunner implements SyncJobRunner {
     }
 
     const failures = progress.failureCount;
+    if ((cp.strategy === "hot" || cp.strategy === "manual") && failures === 0) {
+      const upperBound = Math.max(...cp.windows.map((w) => w.to));
+      const { error } = await db.rpc("advance_product_sales_watermark", { p_shop_id: ctx.shopId, p_until: new Date(upperBound * 1000).toISOString() });
+      if (error) throw new Error("Không ghi được mốc đồng bộ doanh số.");
+    }
     if (cp.strategy === "backfill" && failures === 0) {
       const { error } = await db.from("product_analytics_shop_settings").update({ sales_backfill_done_at: now().toISOString() }).eq("shop_id", ctx.shopId);
       if (error) throw new Error(`Không ghi được mốc backfill: ${error.message}`);
@@ -364,8 +381,10 @@ export class ProductExtraInfoReadRunner implements SyncJobRunner {
     }
     // bounded retention (kept long enough for a future semantics study)
     const cutoff = new Date(now().getTime() - config.extraInfoRetentionDays * DAY_S * 1000).toISOString();
-    const { error } = await db.from("shopee_product_extra_snapshots").delete().eq("shop_id", ctx.shopId).lt("captured_at", cutoff);
-    if (error) throw new Error(`Không dọn được snapshot cũ: ${error.message}`);
+    if (process.env.SHOPEE_PRESERVE_HISTORY === "false") {
+      const { error } = await db.from("shopee_product_extra_snapshots").delete().eq("shop_id", ctx.shopId).lt("captured_at", cutoff);
+      if (error) throw new Error(`Không dọn được snapshot cũ: ${error.message}`);
+    }
     return done(0, null, null, now());
   }
 }

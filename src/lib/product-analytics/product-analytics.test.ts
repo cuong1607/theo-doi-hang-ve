@@ -323,7 +323,7 @@ test("PA2 / §5 §22. reader allowlist: exactly the verified order reads + extra
   for (const p of ["/api/v2/order/cancel_order", "/api/v2/order/set_note", "/api/v2/product/update_item", "/api/v2/order/get_buyer_invoice_info", "/api/v2/order/handle_buyer_cancellation"]) assert.equal(isProductSalesReadRequest("GET", p), false, p);
   const reader = readFileSync(path.join(SRC, "lib/channels/shopee/product-analytics/sales-reader.ts"), "utf8");
   assert.ok(!/recipient_address|buyer_user|buyer_username|invoice/.test(reader.replace(/\/\/.*$/gm, "")), "no buyer field requested");
-  assert.match(reader, /PRODUCT_SALES_DETAIL_FIELDS = "item_list,pay_time"/);
+  assert.match(reader, /PRODUCT_SALES_DETAIL_FIELDS = "item_list"/);
 });
 
 test("PA2 / §17 §18 §19. windows: backfill = 30 completed days + today by create_time; hot/cold by update_time (overlap)", () => {
@@ -336,7 +336,7 @@ test("PA2 / §17 §18 §19. windows: backfill = 30 completed days + today by cre
   for (const w of b.windows) assert.ok(w.to - w.from <= 15 * 86400, "≤ 15 days per request");
   const h = planSalesWindows("hot", now, cfg);
   assert.equal(h.field, "update_time");
-  assert.equal(h.windows[0].to - h.windows[0].from, 48 * 3600);
+  assert.equal(h.windows[0].from, Date.parse("2026-10-30T00:00:00+07:00") / 1000);
   assert.equal(planSalesWindows("cold", now, cfg).windows.reduce((a, w) => a + (w.to - w.from), 0), 8 * 86400);
 });
 
@@ -353,7 +353,8 @@ test("PA2 / §20 §21. scheduler: flags OFF → nothing; backfill before COLD; p
   assert.deepEqual(later.map((s) => s.kind).sort(), ["cold", "extra", "hot"]);
   const again = planProductAnalyticsShop({ now, offsetMinutes: 0, config: on, state: { salesEnabled: true, extraInfoEnabled: true, backfillDone: true, slots: Object.fromEntries(later.map((s) => [s.column, s.slotAt.toISOString()])) } });
   assert.deepEqual(again, [], "a claimed slot is never planned twice");
-  assert.ok(Object.values(PRODUCT_ANALYTICS_PRIORITY).every((p) => p > 5), "below every Ads daily / hourly HOT priority");
+  assert.equal(PRODUCT_ANALYTICS_PRIORITY.hot, 3, "today sales precedes hourly Ads and historical restatement");
+  assert.ok(PRODUCT_ANALYTICS_PRIORITY.cold > 5);
   assert.deepEqual(activeProductAnalyticsSyncTypes(off), []);
   assert.deepEqual(activeProductAnalyticsSyncTypes(on), ["product_sales_facts_read", "product_extra_info_read"]);
 });

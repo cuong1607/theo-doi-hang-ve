@@ -35,7 +35,8 @@ export interface ShopeeFlags {
 export function getShopeeFlags(env: Env = process.env): ShopeeFlags {
   const adsEnabled = bool(env.SHOPEE_ADS_ENABLED, true);
   return {
-    legacyModulesEnabled: bool(env.SHOPEE_LEGACY_MODULES_ENABLED, false),
+    // Retired permanently: old environment settings cannot revive orders / COGS.
+    legacyModulesEnabled: false,
     adsEnabled,
     // SHOPEE-ADS-1B: real Ads data only when explicitly chosen (default fixture —
     // production keeps the demo dashboard and never creates Ads jobs).

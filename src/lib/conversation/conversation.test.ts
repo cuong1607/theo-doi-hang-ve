@@ -132,6 +132,48 @@ function linkAdmin(store: MemoryStore, ext = "5550001", user = "u-admin", shops 
   store.access.set(user, new Set(shops));
 }
 
+test("unified OA: business questions use one assistant, not the old Shopee or debt branches", async () => {
+  const s = setup();
+  linkAdmin(s.store);
+  const questions: string[] = [];
+  s.deps.oaAssistant = async ({ question }) => { questions.push(question); return ["Kết quả từ trợ lý nghiệp vụ"]; };
+  s.deps.supplierDebtReport = async () => { throw new Error("old debt branch must not run"); };
+  for (const question of ["Hôm nay hàng về những gì?", "Công nợ NCC", "Hóa đơn nào chưa thanh toán?"]) {
+    assert.equal(await handleIncomingConversationMessage(s.deps, s.msg(question)), "system_assistant");
+  }
+  assert.equal(questions.length, 3);
+  assert.equal(s.sent.length, 3);
+  assert.equal(s.requests.length, 0);
+});
+
+test("unified OA: linked staff may ask; unlinked, inactive and viewer accounts never reach business data", async () => {
+  const s = setup();
+  let calls = 0;
+  s.deps.oaAssistant = async () => { calls++; return ["Đã kiểm tra quyền"]; };
+  linkAdmin(s.store, "5550001", "u-staff");
+  assert.equal(await handleIncomingConversationMessage(s.deps, s.msg("Hàng về hôm nay?")), "system_assistant");
+  assert.equal(calls, 1);
+  await handleIncomingConversationMessage(s.deps, s.msg("Công nợ?", "5550002"));
+  s.store.profiles.set("u-staff", { active: false, role: "staff" });
+  await handleIncomingConversationMessage(s.deps, s.msg("Công nợ?"));
+  s.store.profiles.set("u-staff", { active: true, role: "viewer" });
+  await handleIncomingConversationMessage(s.deps, s.msg("Công nợ?"));
+  assert.equal(calls, 1);
+});
+
+test("unified OA: duplicate delivery and failure writing outbound log never cause a second send", async () => {
+  const s = setup();
+  linkAdmin(s.store);
+  s.deps.oaAssistant = async () => ["Một câu trả lời"];
+  const message = s.msg("Hàng về?", "5550001", "one-provider-message");
+  await handleIncomingConversationMessage(s.deps, message);
+  await handleIncomingConversationMessage(s.deps, message);
+  assert.equal(s.sent.length, 1);
+  s.store.insertOutboundMessage = async () => { throw new Error("database write failed"); };
+  await assert.rejects(handleIncomingConversationMessage(s.deps, s.msg("Công nợ?")));
+  assert.equal(s.sent.length, 2, "one attempted reply for the second question, no fallback after send");
+});
+
 // ------------------------------------------------------------ webhook
 const APP = "1234567890";
 const SECRET = "oa-secret-key";

@@ -6,7 +6,7 @@ import { z } from "zod";
 import { authorizeAction } from "@/lib/auth/session";
 import { createAdminClient } from "@/lib/supabase/admin";
 
-const SETTINGS_PATH = "/settings/notifications";
+const SETTINGS_PATH = "/apps/zalo/notifications";
 
 export type RecipientFormValues = {
   name: string;

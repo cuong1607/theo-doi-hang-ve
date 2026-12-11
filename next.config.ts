@@ -1,4 +1,5 @@
 import type { NextConfig } from "next";
+import { ZALO_OA_REDIRECTS } from "./src/lib/zalo/oa-navigation.ts";
 
 const nextConfig: NextConfig = {
   // Native image processing (used by Purchasing thumbnails & Phase 05 image renderer).
@@ -35,6 +36,7 @@ const nextConfig: NextConfig = {
   },
   async redirects() {
     return [
+      ...ZALO_OA_REDIRECTS,
       { source: "/apps/accounting", destination: "/dashboard", permanent: false },
       { source: "/apps/system", destination: "/users", permanent: false },
     ];

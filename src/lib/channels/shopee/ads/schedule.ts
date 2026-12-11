@@ -16,9 +16,8 @@
 //                 is unknown or older than the TTL (prio 9, below every
 //                 performance read). Fresh cache → no job, no provider call.
 //
-// Staggering: every shop has a stable minute offset inside each window
-// (explicit sync_slot, else (rank × 2) mod 10 among enabled shops sorted by
-// id) + a deterministic 0–20 s jitter. A slot is claimed with a conditional
+// Shops are due in the same minute unless sync_slot is explicit, with
+// a deterministic 0–20 s jitter. Database turns provide shop fairness. A slot is claimed with a conditional
 // UPDATE on shopee_ads_shop_settings before anything is enqueued, so
 // overlapping / repeated cron ticks never schedule the same slot twice.
 // Enqueue itself is dedupe + coalescing (enqueue_ads_sync_job).
@@ -93,13 +92,12 @@ export interface AdsPlannedSlot {
 }
 
 /**
- * Stable minute offsets (0–9) inside every 15-minute window: an explicit
- * sync_slot wins; otherwise (rank × 2) mod 10 among the enabled shops sorted
- * by id → 0, 2, 4, 6, 8 for five shops.
+ * All shops are due in the same minute by default; bounded second jitter and
+ * the database turn ledger spread the work. An explicit sync_slot is respected.
  */
 export function adsShopOffsets(shops: ReadonlyArray<{ id: string; syncSlot: number | null }>): Map<string, number> {
   const out = new Map<string, number>();
-  [...shops].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)).forEach((s, rank) => out.set(s.id, s.syncSlot ?? (rank * 2) % 10));
+  [...shops].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)).forEach((s) => out.set(s.id, s.syncSlot ?? 0));
   return out;
 }
 

@@ -10,10 +10,10 @@ import { safeNextPath } from "./redirect.ts";
 const APP_ENTRY: Permission[] = ["app:accounting", "app:shopee", "app:creative", "app:marketing"];
 
 const EXPECTED: Record<Role, Permission[]> = {
-  admin: Object.keys(PERMISSIONS) as Permission[],
+  admin: (Object.keys(PERMISSIONS) as Permission[]).filter((p) => p !== "cost:view" && p !== "cost:manage"),
   staff: [
     "dashboard:view", "receipt:view", "invoice:view", "outstanding:view", "debt:view", "payment:view",
-    "product:view", "supplier:view", "channel:view", "cost:view", "receipt:create", "receipt:edit", "invoice:create", "invoice:edit",
+    "product:view", "supplier:view", "channel:view", "receipt:create", "receipt:edit", "invoice:create", "invoice:edit",
     "payment:create", "channel:map", "channel:sync", "return:receive",
     // ZALO PERSONAL Phase 03 — necessary only; data grants decide what is visible
     "zalo_personal:use", "app:zalo",
@@ -29,7 +29,7 @@ const EXPECTED: Record<Role, Permission[]> = {
   ],
   viewer: [
     "dashboard:view", "receipt:view", "invoice:view", "outstanding:view", "debt:view", "payment:view",
-    "product:view", "supplier:view", "channel:view", "cost:view",
+    "product:view", "supplier:view", "channel:view",
     ...APP_ENTRY,
   ],
 };

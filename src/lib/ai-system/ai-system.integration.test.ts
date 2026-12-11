@@ -192,7 +192,7 @@ describe("payables tools (same SQL as /debts, /payments)", () => {
     assert.deepEqual([totals.invoiced, totals.paid, totals.remaining, totals.open_invoices], ["10.000 ₫", "3.000 ₫", "7.000 ₫", 1]);
     const view = await db.from("v_supplier_debt_summary").select("supplier_remaining_total").eq("supplier_id", ids.s1).single();
     assert.equal(Number(view.data!.supplier_remaining_total), 7000);
-    assert.ok(r.caveats.some((c) => /hạn thanh toán/.test(c)));
+    assert.match(r.source!.coverage, /Chỉ hóa đơn còn dư nợ/);
   });
 
   it("get_invoices: open = partial invoice with age; paid filter → empty", async () => {

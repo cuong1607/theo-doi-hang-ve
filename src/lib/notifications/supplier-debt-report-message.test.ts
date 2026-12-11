@@ -47,18 +47,19 @@ test("formatSupplierDebtReportMessages: one message with supplier name, invoice 
   assert.equal(
     msgs[0],
     [
-      "CÔNG NỢ NCC 20/11/2026",
+      "💰 CÔNG NỢ NCC 20/11/2026",
       "",
-      "Tuấn Hậu",
+      "① Tuấn Hậu",
       `- 05/11/2026: ${vnd(10_000_000)}`,
       `- 12/11/2026: ${vnd(5_000_000)}`,
       `Còn nợ NCC: ${vnd(15_000_000)}`,
       "",
-      "Minh Anh",
+      "② Minh Anh",
       `- 30/10/2026: ${vnd(2_500_000)}`,
       `Còn nợ NCC: ${vnd(2_500_000)}`,
       "",
-      "TỔNG CÒN NỢ:",
+      "━━━━━━━━━━━━━━",
+      "🔴 TỔNG CÒN NỢ:",
       vnd(17_500_000),
     ].join("\n"),
   );
@@ -78,7 +79,7 @@ test("formatSupplierDebtReportMessages: long report splits under the limit, keep
   const msgs = formatSupplierDebtReportMessages(groupSupplierDebt("2026-11-20", rows), 700);
   assert.ok(msgs.length > 1);
   for (const m of msgs) assert.ok(m.length <= 700, `part is ${m.length} chars`);
-  msgs.forEach((m, i) => assert.ok(m.startsWith(`CÔNG NỢ NCC 20/11/2026 (${i + 1}/${msgs.length})`)));
+  msgs.forEach((m, i) => assert.ok(m.startsWith(`💰 CÔNG NỢ NCC 20/11/2026 (${i + 1}/${msgs.length})`)));
   const invoiceLines = msgs.join("\n").split("\n").filter((l) => l.startsWith("- "));
   assert.equal(invoiceLines.length, rows.length, "no invoice lost or duplicated");
   assert.ok(msgs.slice(0, -1).every((m) => !m.includes("TỔNG CÒN NỢ")));

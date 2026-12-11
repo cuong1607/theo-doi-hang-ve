@@ -17,7 +17,7 @@ export async function retryNotificationLog(logId: string): Promise<RetryLogActio
   }
 
   const result = await retryFailedNotification(logId);
-  revalidatePath("/settings/notifications");
+  revalidatePath("/apps/zalo/notifications");
 
   if (result.status === "sent") {
     return { status: "success", message: "Đã gửi lại thành công." };

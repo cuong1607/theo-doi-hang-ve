@@ -34,10 +34,10 @@ test("config defaults match the ADS-2 production defaults (auto sync OFF until t
   assert.equal(getAdsSyncConfig({ ADS_HOT_INTERVAL_MINUTES: "5" }).hotIntervalMinutes, 15, "never faster than upstream (≥10 min)");
 });
 
-test("offsets: explicit slot wins, else (rank × 2) mod 10 by shop id → 0,2,4,6,8; stable for the same set", () => {
+test("offsets: explicit slot wins, otherwise every shop is due together; stable for the same set", () => {
   const shops = ["e", "a", "c", "b", "d"].map((id) => ({ id, syncSlot: null }));
   const o = adsShopOffsets(shops);
-  assert.deepEqual(["a", "b", "c", "d", "e"].map((id) => o.get(id)), [0, 2, 4, 6, 8]);
+  assert.deepEqual(["a", "b", "c", "d", "e"].map((id) => o.get(id)), [0, 0, 0, 0, 0]);
   assert.deepEqual(adsShopOffsets([...shops].reverse()), o, "order-independent");
   assert.equal(adsShopOffsets([{ id: "a", syncSlot: 7 }]).get("a"), 7);
 });
@@ -70,7 +70,7 @@ function applyPlan(slots: AdsSlotState, plan: ReturnType<typeof planAdsShop>) {
   for (const p of plan) slots[p.column] = p.slotAt.toISOString();
 }
 
-test("simulated time, 5 shops: HOT at :00 :02 :04 :06 :08, again 15 min later, never twice per slot (minute heartbeat)", () => {
+test("simulated time, 5 shops: HOT for all shops at :00, again 15 min later, never twice per slot (minute heartbeat)", () => {
   const ids = ["s1", "s2", "s3", "s4", "s5"];
   const offsets = adsShopOffsets(ids.map((id) => ({ id, syncSlot: null })));
   const slots = new Map(ids.map((id) => [id, {} as AdsSlotState]));
@@ -85,7 +85,7 @@ test("simulated time, 5 shops: HOT at :00 :02 :04 :06 :08, again 15 min later, n
       applyPlan(slots.get(id)!, plan);
     }
   }
-  assert.deepEqual(hotLog, ["00:s1", "02:s2", "04:s3", "06:s4", "08:s5", "15:s1", "17:s2", "19:s3", "21:s4", "23:s5", "30:s1"]);
+  assert.deepEqual(hotLog, [0, 15, 30].flatMap((m) => ids.map((id) => `${String(m).padStart(2, "0")}:${id}`)));
 });
 
 test("HOT jobs: shop total (prio 2) + ACTIVE campaigns (prio 3), TODAY only — never a 7-day window", () => {

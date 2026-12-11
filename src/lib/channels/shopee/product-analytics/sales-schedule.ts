@@ -5,11 +5,11 @@
 // and only for shops whose product_analytics_shop_settings switch is on.
 //
 //   BACKFILL  until sales_backfill_done_at is set: one try per hour (prio 10)
-//   HOT       every 30 min (+ the shop's stable minute offset)       (prio 6)
+//   HOT       every 10 min (bounded second jitter per shop)        (prio 3)
 //   COLD      04:00 / 16:00 VN once the backfill is done             (prio 8)
 //   EXTRA     06:00 / 18:00 VN (extra_info_enabled)                  (prio 9)
 //
-// Every priority is BELOW the Ads daily / hourly HOT reads (2–5). A slot is
+// Today sales shares the daily Ads tier and precedes hourly/history. A slot is
 // claimed with a conditional UPDATE before anything is enqueued, so repeated
 // cron ticks never schedule the same slot twice. Never calls Shopee.
 // ============================================================
@@ -46,8 +46,8 @@ export function planProductAnalyticsShop(input: { now: Date; offsetMinutes: numb
     if (slotAt && (!last || Date.parse(last) < slotAt.getTime())) out.push({ ...slot, slotAt });
   };
   if (config.salesSyncEnabled && state.salesEnabled) {
-    // +3 min: never in the same minute as the shop's Ads HOT slot
-    add({ kind: "hot", column: "last_sales_hot_slot_at", syncType: PRODUCT_SALES_SYNC_TYPE, strategy: "hot" }, latestAdsSlot(now, config.hotIntervalMinutes, off + 3));
+    // All shops become eligible together; second jitter and DB turns spread work.
+    add({ kind: "hot", column: "last_sales_hot_slot_at", syncType: PRODUCT_SALES_SYNC_TYPE, strategy: "hot" }, latestAdsSlot(now, config.hotIntervalMinutes, off));
     if (!state.backfillDone) {
       add({ kind: "backfill", column: "last_sales_backfill_slot_at", syncType: PRODUCT_SALES_SYNC_TYPE, strategy: "backfill" }, latestAdsSlot(now, config.backfillRetryMinutes, off + 4));
     } else {

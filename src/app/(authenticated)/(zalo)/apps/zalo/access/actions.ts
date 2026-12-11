@@ -12,12 +12,12 @@ import { generateLinkCode } from "@/lib/conversation/service";
 import { SupabaseConversationStore } from "@/lib/conversation/supabase-store";
 import { createAdminClient } from "@/lib/supabase/admin";
 
-const PATH = "/settings/zalo-agent";
+const PATH = "/apps/zalo/access";
 
 export type LinkCodeResult = { ok: true; code: string; expiresAt: string } | { ok: false; message: string };
 
 export async function createMyZaloLinkCode(): Promise<LinkCodeResult> {
-  const authz = await authorizeAction("integration:manage");
+  const authz = await authorizeAction("ai_system:use");
   if (!authz.ok) return { ok: false, message: authz.message };
   const now = new Date();
   const { code, codeHash, expiresAt } = generateLinkCode(now);
@@ -27,7 +27,7 @@ export async function createMyZaloLinkCode(): Promise<LinkCodeResult> {
 }
 
 export async function revokeMyZaloLink(input: { linkId: string }): Promise<{ ok: boolean; message: string }> {
-  const authz = await authorizeAction("integration:manage");
+  const authz = await authorizeAction("ai_system:use");
   if (!authz.ok) return { ok: false, message: authz.message };
   const parsed = z.object({ linkId: z.string().uuid() }).safeParse(input);
   if (!parsed.success) return { ok: false, message: "Liên kết không hợp lệ." };

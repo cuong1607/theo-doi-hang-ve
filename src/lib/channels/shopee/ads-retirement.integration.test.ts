@@ -47,11 +47,11 @@ const legacyOff = getShopeeFlags({ SHOPEE_LEGACY_MODULES_ENABLED: "false", SHOPE
 
 test("4/34: flags — legacy off by default, Ads on by default (fixture data); there is no global Shopee switch", () => {
   assert.deepEqual(getShopeeFlags({}), { legacyModulesEnabled: false, adsEnabled: true, adsDataSource: "fixture", adsProvider: "live" });
-  assert.deepEqual(getShopeeFlags({ SHOPEE_LEGACY_MODULES_ENABLED: "true", SHOPEE_ADS_ENABLED: "0", SHOPEE_ADS_DATA_SOURCE: "real" }), { legacyModulesEnabled: true, adsEnabled: false, adsDataSource: "fixture", adsProvider: "live" }, "Ads off → never real");
+  assert.deepEqual(getShopeeFlags({ SHOPEE_LEGACY_MODULES_ENABLED: "true", SHOPEE_ADS_ENABLED: "0", SHOPEE_ADS_DATA_SOURCE: "real" }), { legacyModulesEnabled: false, adsEnabled: false, adsDataSource: "fixture", adsProvider: "live" }, "Ads off → never real");
   assert.deepEqual(getShopeeFlags({ SHOPEE_LEGACY_MODULES_ENABLED: "maybe", SHOPEE_ADS_DATA_SOURCE: "maybe" }), { legacyModulesEnabled: false, adsEnabled: true, adsDataSource: "fixture", adsProvider: "live" }, "garbage → safe defaults");
   assert.deepEqual(activeSyncTypes(legacyOff), [], "no legacy job type may run");
   assert.deepEqual(retiredSyncTypes(legacyOff), [...RUNNABLE_SYNC_TYPES]);
-  assert.deepEqual(activeSyncTypes(getShopeeFlags({ SHOPEE_LEGACY_MODULES_ENABLED: "true" })), [...RUNNABLE_SYNC_TYPES]);
+  assert.deepEqual(activeSyncTypes(getShopeeFlags({ SHOPEE_LEGACY_MODULES_ENABLED: "true" })), []);
   // SHOPEE-ADS-1B: Ads read jobs are a separate domain, claimable only in REAL mode
   assert.ok(ADS_SYNC_TYPES.every((t) => !(RUNNABLE_SYNC_TYPES as readonly string[]).includes(t)), "Ads types are not legacy types");
   assert.deepEqual(activeAdsSyncTypes(legacyOff), [], "fixture mode (default) → no Ads job runs");

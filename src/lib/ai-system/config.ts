@@ -37,7 +37,7 @@ export interface SystemAssistantConfig {
 export function getSystemAssistantConfig(env: Env = process.env): SystemAssistantConfig {
   return {
     webEnabled: on(env.AI_SYSTEM_ASSISTANT_ENABLED),
-    oaEnabled: on(env.AI_SYSTEM_OA_ENABLED),
+    oaEnabled: on(env.AI_SYSTEM_OA_ENABLED ?? env.ZALO_CONVERSATION_ENABLED),
     personalDraftsEnabled: on(env.AI_SYSTEM_PERSONAL_DRAFTS_ENABLED),
     maxToolCalls: int(env.AI_SYSTEM_MAX_TOOL_CALLS, 3, 1, 5),
     toolTimeoutMs: int(env.AI_SYSTEM_TOOL_TIMEOUT_MS, 8_000, 1_000, 20_000),

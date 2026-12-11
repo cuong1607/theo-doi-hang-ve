@@ -259,6 +259,8 @@ const UNUSABLE_CONNECTIONS = new Set(["disconnected", "expired", "revoked"]);
  * within its interval (a failing shop is not hammered every minute).
  */
 export interface SchedulerOptions {
+  /** Keep all historical rows unless deletion is explicitly enabled. */
+  preserveHistory?: boolean;
   config: SyncConfig;
   providerMode: ProviderMode;
   now?: Date;
@@ -388,11 +390,15 @@ export async function runShopeeSchedulerTick(db: SupabaseClient, options: Schedu
     // Housekeeping never fails the tick.
     let pruned = 0;
     let pruneError: string | null = null;
-    const { data: prunedRows, error: pruneErr } = await db.rpc("prune_channel_sync_jobs", { p_older_than_days: options.config.jobRetentionDays, p_limit: PRUNE_BATCH });
-    if (pruneErr) pruneError = pruneErr.message.slice(0, 200);
-    else pruned = Number(prunedRows ?? 0);
+    if (options.preserveHistory === false) {
+      const { data: prunedRows, error: pruneErr } = await db.rpc("prune_channel_sync_jobs", { p_older_than_days: options.config.jobRetentionDays, p_limit: PRUNE_BATCH });
+      if (pruneErr) pruneError = pruneErr.message.slice(0, 200);
+      else pruned = Number(prunedRows ?? 0);
+    }
     // SHOPEE-9A retention: raw snapshot history + operational logs only (canonical data never)
-    const retention = await pruneRetention(db, options.config);
+    const retention = options.preserveHistory === false
+      ? await pruneRetention(db, options.config)
+      : { snapshots: 0, logs: 0, adsHourly: 0, adsSnapshots: 0, error: null };
     const retiredCancelled = await cancelRetiredSyncJobs(db, options.retiredSyncTypes ?? []);
     const workDue = await hasDueSyncJobs(db, new Date(), options.syncTypes);
     const tick: SchedulerTickResult = { ...result, pruned, pruneError, retention, retiredCancelled, workDue, durationMs: Date.now() - started };

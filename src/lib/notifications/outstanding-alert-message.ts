@@ -1,3 +1,4 @@
+import { REPORT_DIVIDER } from "../zalo/report-text.ts";
 // Pure, DB-free message formatting for the LOW_STOCK_ALERT event (Phase
 // ZL4). Kept separate from evaluateOutstandingNotifications() (which touches
 // the DB) for the same reason as daily-receipt-summary-message.ts: this file
@@ -26,11 +27,12 @@ function formatQty(n: number): string {
 // lại/HĐ), per the phase spec's two "Ví dụ" blocks. Used whenever a
 // supplier's batch has exactly 1 alert-worthy SKU.
 function formatSingleOutstandingAlertMessage(item: OutstandingAlertItem): string {
-  const header = item.alertState === "over_received" ? "CẢNH BÁO CẦN XUẤT BÙ" : "CẢNH BÁO HÀNG SẮP HẾT";
+  const header = item.alertState === "over_received" ? "🔴 CẢNH BÁO CẦN XUẤT BÙ" : "🟠 CẢNH BÁO HÀNG SẮP HẾT";
   return [
     header,
     "",
-    `NCC: ${item.supplierName}`,
+    `🏭 NCC: ${item.supplierName}`,
+    REPORT_DIVIDER,
     `SKU: ${item.sku}`,
     `Sản phẩm: ${item.productName}`,
     `SL hóa đơn: ${formatQty(item.invoiceQty)}`,
@@ -46,7 +48,7 @@ function formatSingleOutstandingAlertMessage(item: OutstandingAlertItem): string
 // separate full-detail messages for one receipt/invoice operation that
 // moved N SKUs at once).
 function formatBatchOutstandingAlertMessage(supplierName: string, items: OutstandingAlertItem[]): string {
-  const lines = ["CẢNH BÁO HÀNG", "", supplierName, ""];
+  const lines = ["⚠️ CẢNH BÁO HÀNG", "", `🏭 ${supplierName}`, REPORT_DIVIDER];
   for (const item of items) {
     const suffix =
       item.alertState === "over_received"

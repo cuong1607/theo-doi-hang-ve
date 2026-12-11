@@ -15,7 +15,7 @@ import { saveZaloTokens } from "@/lib/zalo/token";
 
 export const runtime = "nodejs";
 
-const SETTINGS_PATH = "/settings/notifications";
+const SETTINGS_PATH = "/apps/zalo/notifications";
 
 function redirectWithReason(request: NextRequest, reason: string) {
   const url = new URL(SETTINGS_PATH, request.url);

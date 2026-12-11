@@ -53,18 +53,21 @@ test("formatDailyPaymentSummaryMessage: multiple suppliers, multiple invoices �
   assert.equal(
     message,
     [
-      "THANH TOÁN 25/09/2026",
+      "💸 THANH TOÁN 25/09/2026",
       "",
-      "Tuấn Hậu",
+      "━━━━━━━━━━━━━━",
+      "① Tuấn Hậu",
       "- HĐ 001: 10.000.000 đ",
       "- HĐ 002: 20.000.000 đ",
       "Tổng NCC: 30.000.000 đ",
       "",
-      "Minh Hoa",
+      "━━━━━━━━━━━━━━",
+      "② Minh Hoa",
       "- HĐ MH-125: 15.500.000 đ",
       "Tổng NCC: 15.500.000 đ",
       "",
-      "TỔNG THANH TOÁN:",
+      "━━━━━━━━━━━━━━",
+      "✅ TỔNG THANH TOÁN:",
       "45.500.000 đ",
     ].join("\n")
   );
@@ -88,7 +91,7 @@ test("formatDailyPaymentSummaryMessage: one payment, one invoice", () => {
 
   assert.equal(
     formatDailyPaymentSummaryMessage(s),
-    ["THANH TOÁN 25/09/2026", "", "Bích Đại", "- HĐ BD-001: 5.000.000 đ", "Tổng NCC: 5.000.000 đ", "", "TỔNG THANH TOÁN:", "5.000.000 đ"].join(
+    ["💸 THANH TOÁN 25/09/2026", "", "━━━━━━━━━━━━━━", "① Bích Đại", "- HĐ BD-001: 5.000.000 đ", "Tổng NCC: 5.000.000 đ", "", "━━━━━━━━━━━━━━", "✅ TỔNG THANH TOÁN:", "5.000.000 đ"].join(
       "\n"
     )
   );
@@ -140,6 +143,6 @@ test("formatDailyPaymentSummaryMessage: VND formatting uses thousand separators 
 
 test("formatDailyPaymentSummaryMessage: no suppliers still renders THANH TOÁN header and TỔNG THANH TOÁN", () => {
   const message = formatDailyPaymentSummaryMessage(summary({}));
-  assert.ok(message.startsWith("THANH TOÁN 25/09/2026"));
+  assert.ok(message.startsWith("💸 THANH TOÁN 25/09/2026"));
   assert.ok(message.endsWith("TỔNG THANH TOÁN:\n0 đ"));
 });

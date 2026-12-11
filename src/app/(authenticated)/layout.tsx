@@ -7,7 +7,7 @@ import { requireActiveUser } from "@/lib/auth/session";
 //   (hub)        /apps, /forbidden             → HubShell (no sidebar)
 //   (accounting) /dashboard, /receipts, …      → AppShell app="accounting"
 //   (shopee)     /apps/shopee, /shopee/ads, …  → AppShell app="shopee"
-//   (system)     /users, /settings/notifications
+//   (system)     /users, /apps/zalo/notifications
 //   (purchasing) (creative) (marketing)        → "Sắp có" landings
 // Route groups don't change URLs, so every existing link and bookmark works.
 //

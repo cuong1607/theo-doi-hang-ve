@@ -46,6 +46,8 @@ export interface ProductSalesFactRow {
   /** Identity metadata only (shopee_products), never a fact column. */
   item_name: string | null;
   item_sku: string | null;
+  model_sku: string | null;
+  model_name: string | null;
   image_url: string | null;
 }
 
@@ -60,7 +62,7 @@ export const PRODUCT_SALES_FACT_KEYS: readonly (keyof ProductSalesFactRow)[] = [
   "order_status", "status_class", "is_cancelled", "is_completed", "is_valid_for_sales",
   "order_created_at", "order_updated_at", "paid_at", "quantity", "cancelled_qty", "returned_qty",
   "unit_original_price", "unit_discounted_price", "currency", "promotion_type", "is_free_gift", "source_updated_at",
-  "item_name", "item_sku", "image_url",
+  "item_name", "item_sku", "model_sku", "model_name", "image_url",
 ];
 
 const IMAGE_URL = /^https:\/\/[a-z0-9.-]+\/file\/[A-Za-z0-9_-]+$/;
@@ -153,6 +155,8 @@ export function mapOrderToSalesFacts(entry: unknown, options: { fallbackCurrency
       source_updated_at: updatedAt ?? createdAt,
       item_name: text(li.item_name, 300),
       item_sku: text(li.item_sku, 100),
+      model_sku: text(li.model_sku, 100),
+      model_name: text(li.model_name, 200),
       image_url: image && IMAGE_URL.test(image) ? image : null,
     });
   }

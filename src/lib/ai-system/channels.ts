@@ -5,18 +5,15 @@
 //   output audience (private / group), response constraints.
 // The assistant then decides allowed tools from role + audience.
 //
-// No adapter sends anything in Phase 05:
-//   web            returns the response to the page
-//   zalo_oa        returns text parts a caller COULD send — not wired into the
-//                  OA webhook (OAuth / webhook / token refresh / sending rules
-//                  untouched); usable only with AI_SYSTEM_OA_ENABLED
-//   zalo_personal  returns a DRAFT (canSend: false) for review / tests; usable
-//                  only with AI_SYSTEM_PERSONAL_DRAFTS_ENABLED. Auto-sending
-//                  belongs to Phase 04.5 / 07.
+// Adapters render responses without sending. The OA conversation service sends
+// the rendered text through its sender after signature and identity checks.
+// Web and Personal adapters remain for compatibility tests; their public entry
+// points are retired by the unified OA module.
 // Histories are never merged: each adapter passes only its own question.
 // Pure + injected.
 // ============================================================
 import { askSystemAssistant, type AssistantDeps } from "./assistant.ts";
+import { oaReportText } from "./oa-report.ts";
 import { resolveOaIdentity, resolvePersonalIdentity, resolveWebIdentity, type IdentityStore } from "./identity.ts";
 import type { AssistantResponse, ChannelContext, IdentityResolution, SystemChannel } from "./types.ts";
 
@@ -56,7 +53,7 @@ export function splitParts(text: string, maxPart: number, maxParts: number): str
     } else cur = cur ? `${cur}\n${piece}` : piece;
   }
   if (cur) parts.push(cur);
-  return parts.length > maxParts ? [...parts.slice(0, maxParts - 1), `${parts[maxParts - 1]!.slice(0, maxPart - 40)}\n… (xem đầy đủ trên web)`] : parts;
+  return parts.length > maxParts ? [...parts.slice(0, maxParts - 1), `${parts[maxParts - 1]!.slice(0, maxPart - 65)}\n… (hãy hỏi phạm vi hẹp hơn để xem chi tiết)`] : parts;
 }
 
 // ------------------------------------------------------------------ web
@@ -75,7 +72,7 @@ export const webAdapter: AIChannelAdapter<WebInput, AssistantResponse> = {
   render: (r) => r,
 };
 
-// ------------------------------------------------------------------ Zalo OA (prepared, not wired)
+// ------------------------------------------------------------------ Zalo OA
 
 export interface OaInput {
   /** follower id from the SIGNED OA webhook event */
@@ -89,7 +86,7 @@ export const oaAdapter: AIChannelAdapter<OaInput, { kind: "text_parts"; parts: s
     // an OA chat is always 1-1 with the follower
     return { identity: await resolveOaIdentity(store, input.zaloUserId), context: { channel: "zalo_oa", audience: "private", conversationRef: null, constraints: { maxChars: 6_000, canSend: false } } };
   },
-  render: (r, c) => ({ kind: "text_parts", parts: splitParts(responseToText(r, c.constraints.maxChars), 1_900, 3), send: false }),
+  render: (r) => ({ kind: "text_parts", parts: splitParts(oaReportText(r), 1_900, 3), send: false }),
 };
 
 // ------------------------------------------------------------------ Zalo Personal (drafts only)

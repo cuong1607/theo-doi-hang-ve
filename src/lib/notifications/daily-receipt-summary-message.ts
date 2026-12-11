@@ -1,3 +1,4 @@
+import { REPORT_DIVIDER, reportGroup } from "../zalo/report-text.ts";
 // Pure calculation-free helpers for the DAILY_RECEIPT_SUMMARY event: the
 // summary shape and message formatting. Kept in its own file with zero
 // DB/"@/" imports so it can run under plain `node --test` (unlike
@@ -59,10 +60,10 @@ function calcAmountAfterVat(amount: number): number {
 // the phase spec — this function only ever reads an already-computed
 // DailyReceiptSummary, never queries anything itself.
 export function formatDailyReceiptSummaryMessage(summary: DailyReceiptSummary): string {
-  const lines: string[] = [`HÀNG VỀ ${formatDateVN(summary.date)}`, ""];
+  const lines: string[] = [`📦 HÀNG VỀ ${formatDateVN(summary.date)}`, ""];
 
-  for (const s of summary.suppliers) {
-    lines.push(s.supplierName);
+  for (const [index, s] of summary.suppliers.entries()) {
+    lines.push(REPORT_DIVIDER, reportGroup(index, s.supplierName));
     lines.push(`- SL giao: ${formatQty(s.totalDelivered)}`);
     lines.push(`- SL nhận: ${formatQty(s.totalReceived)}`);
     lines.push(`- Chênh lệch: ${formatQty(s.totalDifference)}`);
@@ -71,7 +72,7 @@ export function formatDailyReceiptSummaryMessage(summary: DailyReceiptSummary): 
     lines.push("");
   }
 
-  lines.push("TỔNG");
+  lines.push(REPORT_DIVIDER, "📊 TỔNG");
   lines.push(`- Số phiếu: ${summary.receiptCount}`);
   lines.push(`- SL giao: ${formatQty(summary.totalDelivered)}`);
   lines.push(`- SL nhận: ${formatQty(summary.totalReceived)}`);

@@ -44,7 +44,6 @@ export const APP_NAV: Record<AppId, NavGroup[]> = {
       items: [
         { title: "Tổng quan", href: "/dashboard", icon: "dashboard" },
         // PHASE 05 — Central AI System Assistant (AI_SYSTEM_ASSISTANT_ENABLED + ai_system:use)
-        { title: "Trợ lý AI", href: "/apps/accounting/assistant", icon: "bot", permission: "ai_system:use", requires: "aiSystem" },
       ],
     },
     {
@@ -61,7 +60,6 @@ export const APP_NAV: Record<AppId, NavGroup[]> = {
         { title: "Hóa đơn", href: "/invoices", icon: "file-text" },
         { title: "Công nợ NCC", href: "/debts", icon: "wallet" },
         { title: "Lịch sử thanh toán", href: "/payments", icon: "receipt" },
-        { title: "Giá vốn", href: "/inventory/costs", icon: "calculator", permission: "cost:view" },
         // Retired Shopee accounting modules (SHOPEE-ADS-0) — only listed if SHOPEE_LEGACY_MODULES_ENABLED is ever on again.
         { title: "Đơn hàng Shopee", href: "/shopee/orders", icon: "shopping-bag", permission: "channel:view", flag: "legacy" },
         { title: "Doanh thu & lợi nhuận", href: "/shopee/analytics/profitability", icon: "trending-up", permission: "channel:view", flag: "legacy" },
@@ -89,7 +87,6 @@ export const APP_NAV: Record<AppId, NavGroup[]> = {
       ],
     },
     // PA-4: live only with AI_PRODUCT_ANALYST_ENABLED + _WEB_ENABLED for the rollout roles
-    { label: "Trợ lý AI", items: [{ title: "Trợ lý phân tích", href: "/apps/shopee/ai", icon: "bot", permission: "channel:view", soonUnless: "aiWeb" }] },
     {
       label: "Kết nối",
       items: [
@@ -140,53 +137,22 @@ export const APP_NAV: Record<AppId, NavGroup[]> = {
       ],
     },
   ],
-  // ZALO PERSONAL Phase 03 — "Trợ lý Zalo AI → Zalo cá nhân". Every page and API
+  // Unified OA navigation. Every page and API
   // re-checks the data scope on the server (owner / grants); the menu is UX only.
   zalo: [
-    {
-      label: "Zalo cá nhân",
-      items: [
-        { title: "Tổng quan", href: "/apps/zalo/personal", icon: "dashboard", permission: "zalo_personal:use" },
-        { title: "Kết nối", href: "/apps/zalo/personal/connections", icon: "plug", permission: "zalo_personal:use" },
-        { title: "Nhóm", href: "/apps/zalo/personal/groups", icon: "users", permission: "zalo_personal:use" },
-        { title: "Hội thoại", href: "/apps/zalo/personal/conversations", icon: "messages", permission: "zalo_personal:use" },
-        { title: "Tìm tin nhắn", href: "/apps/zalo/personal/search", icon: "search", permission: "zalo_personal:use" },
-        { title: "Nhật ký đồng bộ", href: "/apps/zalo/personal/sync", icon: "activity", permission: "zalo_personal:use" },
-        // Phase 04 — Ask AI / summaries inside the same data scope (no sending)
-        { title: "Hỏi AI", href: "/apps/zalo/personal/ai", icon: "lightbulb", permission: "zalo_personal:ai" },
-      ],
-    },
-    // PHASE 06 — task detection & reminders (AI_TASKS_ENABLED); visibility per task = the source chat's scope
-    {
-      label: "Công việc",
-      items: [
-        { title: "Việc cần xác nhận", href: "/apps/zalo/personal/tasks?view=pending", icon: "clipboard", permission: "zalo_personal:use", requires: "aiTasks" },
-        { title: "Việc của tôi", href: "/apps/zalo/personal/tasks?view=mine", icon: "list-checks", permission: "zalo_personal:use", requires: "aiTasks" },
-        { title: "Quá hạn", href: "/apps/zalo/personal/tasks?view=overdue", icon: "siren", permission: "zalo_personal:use", requires: "aiTasks" },
-        { title: "Tất cả công việc", href: "/apps/zalo/personal/tasks", icon: "clipboard", permission: "zalo_personal:use", requires: "aiTasks" },
-        { title: "Thông báo", href: "/apps/zalo/personal/notifications", icon: "bell", permission: "zalo_personal:use", requires: "aiTasks" },
-        { title: "Lịch sử nhắc việc", href: "/apps/zalo/personal/tasks/reminders", icon: "history", permission: "zalo_personal:use", requires: "aiTasks" },
-        { title: "Cài đặt nhắc việc", href: "/apps/zalo/personal/tasks/preferences", icon: "calendar", permission: "zalo_personal:use", requires: "aiTasks" },
-      ],
-    },
-    // PHASE 04.5 — AI replies (PERSONAL_REPLY_ENABLED); drafts / settings re-checked on the server (owner / manage grant)
-    {
-      label: "Trả lời AI",
-      items: [
-        { title: "Hộp duyệt trả lời", href: "/apps/zalo/personal/replies", icon: "bot", permission: "zalo_personal:use", requires: "aiReply" },
-        { title: "Lịch sử gửi", href: "/apps/zalo/personal/replies/outbound", icon: "send", permission: "zalo_personal:use", requires: "aiReply" },
-        { title: "Cài đặt trả lời", href: "/apps/zalo/personal/replies/settings", icon: "settings", permission: "zalo_personal:use", requires: "aiReply" },
-        // PHASE 07 — health, queues, AI, reminders, kill switch, audit (admin)
-        { title: "Vận hành", href: "/apps/zalo/personal/operations", icon: "siren", permission: "zalo_personal:operate", requires: "aiReply" },
-      ],
-    },
+    { items: [{ title: "Tổng quan OA", href: "/apps/zalo", icon: "dashboard", permission: "app:zalo" }] },
+    { label: "Zalo Official Account", items: [
+      { title: "Trợ lý nghiệp vụ", href: "/apps/zalo/assistant", icon: "bot", permission: "ai_system:use" },
+      { title: "Liên kết & quyền truy cập", href: "/apps/zalo/access", icon: "users", permission: "ai_system:use" },
+      { title: "Lịch sử hỏi đáp", href: "/apps/zalo/history", icon: "messages", permission: "ai_system:use" },
+      { title: "Kết nối & báo cáo", href: "/apps/zalo/notifications", icon: "bell", permission: "notification:manage" },
+    ] },
   ],
   system: [
     {
       label: "Quản trị",
       items: [
         { title: "Người dùng", href: "/users", icon: "users", permission: "user:manage" },
-        { title: "Cài đặt thông báo", href: "/settings/notifications", icon: "bell", permission: "notification:manage" },
       ],
     },
   ],

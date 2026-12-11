@@ -17,6 +17,7 @@
 // it never grants access.
 // ============================================================
 import { createHash, randomInt } from "node:crypto";
+import { hasPermission, isRole } from "../auth/permissions.ts";
 
 import type { AnalystHistoryTurn, AnalystOutput, ProductAnalyst, ProductAnalystRequest } from "../product-analyst/contracts.ts";
 import { formatForZalo } from "../product-analyst/formatter.ts";
@@ -113,6 +114,8 @@ export interface OutboundSender {
 }
 
 export interface ConversationDeps {
+  /** OA-only business assistant; identity is resolved again from the signed sender. */
+  oaAssistant?: (input: { zaloUserId: string; question: string }) => Promise<string[]>;
   store: ConversationStore;
   sender: OutboundSender;
   analyst: ProductAnalyst;
@@ -122,6 +125,8 @@ export interface ConversationDeps {
 }
 
 export type ConversationOutcome =
+  | "system_assistant"
+  | "system_assistant_failed"
   | "duplicate"
   | "linked"
   | "link_failed"
@@ -203,6 +208,9 @@ export async function processAcceptedMessage(deps: ConversationDeps, accepted: A
   const { store } = deps;
   const now = deps.now?.() ?? new Date();
   const { conversation, message } = accepted;
+  const roleAllowed = (role: string | null | undefined) => deps.oaAssistant && message.channel === "zalo"
+    ? isRole(role) && hasPermission(role, "ai_system:use")
+    : CONVERSATION_ALLOWED_ROLES.includes(role ?? "");
   // one or more parts (≤ 3 for an analysis); the inbound status reflects the last send
   const reply = async (text: string | string[], status: InboundStatus = "replied") => {
     let last: Awaited<ReturnType<OutboundSender["sendText"]>> = { ok: true, providerMessageId: null };
@@ -226,7 +234,7 @@ export async function processAcceptedMessage(deps: ConversationDeps, accepted: A
     }
     const owner = await store.consumeLinkCode(hashLinkCode(routedRaw.linkCode), message.externalUserId, now);
     const profile = owner ? await store.profile(owner.internalUserId) : null;
-    if (!owner || !profile?.active || !CONVERSATION_ALLOWED_ROLES.includes(profile.role ?? "")) {
+    if (!owner || !profile?.active || !roleAllowed(profile.role)) {
       await store.updateConversation(conversation.id, { context: { ...conversation.context, linkFailures: { day, count: failures + 1 } } });
       await reply(MESSAGES.linkFailed);
       return "link_failed";
@@ -249,12 +257,28 @@ export async function processAcceptedMessage(deps: ConversationDeps, accepted: A
     await reply(MESSAGES.unlinked);
     return "unlinked";
   }
-  if (!link.profileActive || !CONVERSATION_ALLOWED_ROLES.includes(link.role ?? "")) {
+  if (!link.profileActive || !roleAllowed(link.role)) {
     await reply(MESSAGES.notAllowed);
     return "not_allowed";
   }
 
-  // 3. route with context
+  // One business engine for OA. Do not fall through to the old Shopee/debt bot.
+  if (deps.oaAssistant && message.channel === "zalo") {
+    let parts: string[];
+    let outcome: ConversationOutcome = "system_assistant";
+    try {
+      parts = await deps.oaAssistant({ zaloUserId: message.externalUserId, question: message.text });
+      if (!parts.length) throw new Error("empty_assistant_response");
+    } catch {
+      parts = ["Mình chưa lấy được dữ liệu lúc này. Bạn thử lại sau nhé."];
+      outcome = "system_assistant_failed";
+    }
+    // Keep sends outside the catch: an outbound-log failure must never trigger a second reply.
+    await reply(parts);
+    return outcome;
+  }
+
+  // 3. compatibility for the retired analyst's test fixtures
   const live = deps.analyst.name !== "disabled";
   const folded = foldVietnamese(message.text);
   const routed = routeMessage(message.text, { lastIntent: conversation.lastIntent, productQuery: conversation.context.productQuery, period: conversation.context.period });
