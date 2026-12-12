@@ -17,7 +17,18 @@ export async function soleGmfAudience(accessToken: string, groupId: string, oaId
   };
   const list = await read("getgroupsofoa?offset=0&count=2");
   if (Number(list.total) !== 1 || list.groups?.length !== 1 || list.groups[0].group_id !== groupId || list.groups[0].status !== "enabled") throw new Error("gmf_group_not_approved");
-  const members = await read(`listmember?group_id=${encodeURIComponent(groupId)}&offset=0&count=100`);
+  let members;
+  try {
+    members = await read(`listmember?group_id=${encodeURIComponent(groupId)}&offset=0&count=100`);
+  } catch (error) {
+    // Zalo may restrict member information for the server's location. The sole
+    // group has already been verified; an empty audience grants NO business tools.
+    if (error instanceof Error && error.message === "gmf_members_read_failed_-501") {
+      console.warn(JSON.stringify({ source: "gmf", event: "members_unavailable", mode: "knowledge_only", code: -501 }));
+      return [];
+    }
+    throw error;
+  }
   // Never authorize a partial membership list. Large groups require pagination support first.
   if (!Array.isArray(members.members) || members.members.length !== Number(members.total) || members.members.length > 100) throw new Error("gmf_incomplete_members");
   const ids: string[] = [];

@@ -27,6 +27,20 @@ test("GMF accepts only the sole enabled group with a complete membership list", 
 });
 
 const A = "00000000-0000-0000-0000-000000000001", B = "00000000-0000-0000-0000-000000000002";
+test("restricted GMF member reads allow knowledge only and never grant business access", async () => {
+  const restricted: typeof fetch = async (url) => String(url).includes("getgroupsofoa")
+    ? audienceFetch()(url) : Response.json({ error: -501, message: "Restricted" });
+  const members = await soleGmfAudience("token", groupId, oaId, restricted);
+  assert.deepEqual(members, []);
+  const registry = createDefaultRegistry();
+  const access = await sharedGmfAccess({} as IdentityStore, members, "111", registry.list(), async () => { throw new Error("must not read grants"); });
+  assert.deepEqual(access, { toolNames: [], shopIds: [] });
+  const actor = { userId: A, role: "admin" as const, active: true };
+  for (const tool of registry.list()) assert.equal(toolAccess(tool, actor, "group", access.toolNames).allowed, tool.sensitivity === "knowledge");
+  // A restriction/error before verifying the sole group still fails closed.
+  await assert.rejects(soleGmfAudience("token", "wrong-group", oaId, restricted));
+  await assert.rejects(soleGmfAudience("token", groupId, oaId, async () => Response.json({ error: -501 })));
+});
 function identityStore(over: { unlinked?: boolean; roleB?: string; active?: boolean } = {}): IdentityStore {
   return { oaLink: async (id: string) => id === "111" ? { internalUserId: A } : over.unlinked ? null : { internalUserId: B }, profile: async (id: string) => ({ role: id === A ? "admin" : over.roleB ?? "admin", active: over.active ?? true }) } as IdentityStore;
 }

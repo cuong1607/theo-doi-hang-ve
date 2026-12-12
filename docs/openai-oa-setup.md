@@ -5,7 +5,9 @@
 Đã thêm nhà cung cấp OpenAI qua Responses API; model mặc định `gpt-6-luna`.
 Khóa API chỉ đọc trên server, không đưa vào trình duyệt, URL, Git hoặc log.
 Cấu hình mặc định hiện có vẫn giữ nguyên; không tự bật chia sẻ dữ liệu.
-Không có khóa OpenAI trong cấu hình local hoặc production tại lúc triển khai.
+Khóa OpenAI đã được chủ dự án thêm vào Vercel Production ngày 12/12/2026;
+không lưu khóa trong repository. Chủ dự án đã phê duyệt cụ thể phạm vi dữ liệu
+và đích OpenAI trước khi bật `AI_DATA_SHARING_POLICY=full`.
 Kiểm thử API giả không được coi là gọi GPT thật thành công.
 
 ## Bật thử sau khi có khóa
@@ -56,6 +58,9 @@ trong nhóm. Tin từ người chưa liên kết không được dùng để đ�
 Server kiểm tra mỗi lượt hỏi: OA quản lý đúng một nhóm đang enabled, ID webhook
 khớp nhóm đó, danh sách thành viên đầy đủ và có người gửi. Nếu OA có nhiều nhóm,
 quyền API thiếu hoặc danh sách thành viên bị cắt thì không trả báo cáo nghiệp vụ.
+Riêng API thành viên trả -501 sau khi đã xác minh đúng nhóm duy nhất: cho
+phép câu hỏi kiến thức chung qua GPT, với danh sách công cụ nghiệp vụ/shop
+rỗng. Không dùng lỗi này làm quyền để đọc hay gửi báo cáo nội bộ.
 Hiện hỗ trợ đọc đầy đủ tối đa 100 thành viên; nhóm lớn hơn bị từ chối.
 
 Báo cáo nhóm chỉ dùng quyền chung của mọi thành viên đang hoạt động và liên

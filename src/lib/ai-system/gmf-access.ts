@@ -5,6 +5,8 @@ import type { SystemToolDefinition } from "./types.ts";
 
 /** Business data may be shared only when EVERY group member is linked and allowed. */
 export async function sharedGmfAccess(store: IdentityStore, members: string[], senderId: string, tools: readonly SystemToolDefinition<unknown>[], shopsOf: (userId: string) => Promise<string[]>) {
+  // Missing membership never becomes permission to query internal reports.
+  if (!members.length) return { toolNames: [] as string[], shopIds: [] as string[] };
   if (!members.includes(senderId)) throw new Error("gmf_sender_not_member");
   const identities = await Promise.all(members.map((id) => resolveOaIdentity(store, id)));
   if (identities.some((i) => i.status !== "resolved" || !hasPermission(i.actor.role, "ai_system:use"))) return { toolNames: [] as string[], shopIds: [] as string[] };
