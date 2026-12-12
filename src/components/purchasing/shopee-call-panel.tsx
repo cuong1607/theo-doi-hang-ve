@@ -58,6 +58,7 @@ export function ShopeeCallPanel({ initialRuns }: { initialRuns: RunView[] }) {
   return <div className="space-y-5">
     <Card><CardHeader><CardTitle>Chạy thử gọi hàng từ 5 shop Shopee</CardTitle></CardHeader><CardContent className="space-y-3 text-sm">
       <p>Chỉ lấy SKU <code>tham_bali_to</code> và <code>tham_cuu_to</code>, trạng thái Chưa xử lý / Đã xử lý. Chỉ gọi số lượng chưa có trong các bản đã gửi GMF trước đó; bỏ Cừu 40×40 và 40×60 như mẫu cũ.</p>
+      <p>Chống trùng tính từ các bản gửi thành công qua tính năng này. Hệ thống chưa biết những đơn đã gọi thủ công trước đây; có thể chọn xem trước để đối chiếu lần đầu.</p>
       <p>Đọc trực tiếp Shopee, chia lượt quét 90 ngày gần nhất. Không giới hạn riêng hôm nay. Không lưu thông tin khách hàng, không dùng GPT. Chưa bật lịch 6:20 sáng.</p>
       <p>Bấm chạy thử để quét, tạo text và gửi vào GMF. Có thể chọn chỉ xem trước. Nếu đóng trang khi đang quét, mở lại và bấm tiếp tục.</p>
       <div className="flex flex-wrap gap-2">

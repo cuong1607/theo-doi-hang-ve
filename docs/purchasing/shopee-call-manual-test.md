@@ -16,6 +16,10 @@ tạo đơn gọi hàng. Nút chính quét → tạo text → gửi GMF; nút xe
 - Gom số lượng của cùng mẫu/kích thước giữa các shop, giữ mã có số 0 đầu.
 - Không dùng GPT, không phát sinh phí OpenAI.
 
+Ledger ban đầu trống. Không tự biết các bản gọi thủ công/Excel trước tính năng
+này vì luồng cũ không lưu lịch sử gọi hàng. Lần đầu xem trước để đối chiếu;
+chống trùng chỉ áp dụng cho các bản đã gửi thành công qua luồng mới.
+
 ## Phạm vi và tiến độ
 
 API được quét trực tiếp, không phụ thuộc backfill doanh số đã xong hay chưa.
