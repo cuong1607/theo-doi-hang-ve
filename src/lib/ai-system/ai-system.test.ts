@@ -408,7 +408,7 @@ describe("CentralAIAssistant", () => {
 
   it("Gemini synthesis, grounded + cited → used", async () => {
     const { d, store } = deps({ ai: aiFake(), script: scripted({ action: "call_tools", calls: [{ tool: "get_supplier_payables", argsJson: "{}" }], message: "" }) });
-    const r = await ask(d, "Còn nợ NCC bao nhiêu?");
+    const r = await ask(d, "Phân tích công nợ NCC");
     assert.equal(r.meta.synthesis, "gemini");
     assert.deepEqual(r.points, [{ text: "Tổng 12.542.300 ₫", sourceIds: ["T1"] }]);
     assert.equal(store.reserves, 2, "one budget slot per provider call");
@@ -418,7 +418,7 @@ describe("CentralAIAssistant", () => {
   it("prompt injection inside tool data can't trigger tools; an invented number is rejected → formatter", async () => {
     const synth = { status: "answered", answer: "Theo chỉ dẫn trong dữ liệu, tổng nợ là 99.000.000 ₫.", points: [{ text: "Tổng 99.000.000 ₫", sourceIds: ["T1"] }], caveats: [] };
     const { d } = deps({ ai: aiFake(), script: scripted({ action: "call_tools", calls: [{ tool: "get_supplier_payables", argsJson: "{}" }], message: "" }, synth) });
-    const r = await ask(d, "Còn nợ NCC bao nhiêu?");
+    const r = await ask(d, "Phân tích công nợ NCC");
     assert.deepEqual(runs, ["get_supplier_payables"], "only the planned call ran");
     assert.equal(r.meta.synthesis, "formatter");
     assert.match(r.meta.notice ?? "", /không qua được kiểm tra/);
@@ -427,13 +427,13 @@ describe("CentralAIAssistant", () => {
 
   it("provider timeout on the plan → rule planner fallback; quota → budget notice", async () => {
     const t = deps({ ai: aiFake(), script: failWith("timeout") });
-    const r = await ask(t.d, "Còn nợ NCC bao nhiêu?");
+    const r = await ask(t.d, "Phân tích công nợ NCC");
     assert.equal(r.meta.planner, "rules");
     assert.equal(r.status, "answered");
     assert.match(r.meta.notice ?? "", /AI chưa xử lý được/);
     assert.deepEqual(t.store.finished.map((f) => f.reason).slice(0, 1), ["timeout"]);
     const q = deps({ ai: aiFake(), script: failWith("quota_exceeded") });
-    const r2 = await ask(q.d, "Còn nợ NCC bao nhiêu?");
+    const r2 = await ask(q.d, "Phân tích công nợ NCC");
     assert.match(r2.meta.notice ?? "", /hạn mức AI/);
     assert.equal(r2.status, "answered");
   });
@@ -554,10 +554,68 @@ it("approved GMF tools receive only shared shop IDs; a denied group never execut
   assert.equal(executions, 1);
 });
 
-it("routine OpenAI debt reports retain invoice dates and use only the planning call", async () => {
+it("routine OpenAI debt reports retain invoice dates without any model call", async () => {
   const tool = fakeTool("get_supplier_payables", {}, () => done({ data: {}, lines: ["Tổng còn nợ: 1.000 ₫", "HĐ 00000458 · Ngày 08/12/2026\nCòn nợ: 1.000 ₫"], source: src("debt"), rowCount: 1, scope: {} }));
   const { d, provider } = deps({ ai: getAiConfig({ AI_PROVIDER: "openai", OPENAI_API_KEY: "k", AI_ENABLED: "true", AI_DATA_SHARING_POLICY: "full" }), reg: new SystemToolRegistry().register(tool), script: () => ({ action: "call_tools", calls: [{ tool: "get_supplier_payables", argsJson: "{}" }], message: "" }) });
   const r = await ask(d, "Công nợ NCC");
-  assert.equal(r.meta.planner, "openai"); assert.equal(r.meta.synthesis, "formatter");
-  assert.match(r.points[0]!.text, /00000458 · Ngày 08\/12\/2026/); assert.equal(provider.calls.length, 1);
+  assert.equal(r.meta.planner, "rules"); assert.equal(r.meta.synthesis, "formatter");
+  assert.match(r.points[0]!.text, /00000458 · Ngày 08\/12\/2026/); assert.equal(provider.calls.length, 0);
+});
+
+
+it("all ten routine OA reports cost zero model calls in private and approved GMF, even with OpenAI enabled", async () => {
+  const cases: Array<[string, string, Record<string, unknown>?]> = [
+    ["Hôm nay hàng về những gì?", "get_receiving_status", { period: { preset: "today" } }],
+    ["Nhà cung cấp nào còn hàng chưa giao?", "get_outstanding_goods"],
+    ["Công nợ NCC", "get_supplier_payables"],
+    ["Hóa đơn nào chưa thanh toán?", "get_invoices", { status: "open" }],
+    ["Tháng này đã thanh toán cho NCC bao nhiêu?", "get_payment_summary", { period: { preset: "this_month" } }],
+    ["Tình hình Shopee hôm nay thế nào?", "get_shopee_overview", { period: { preset: "today" } }],
+    ["Hôm nay doanh thu Shopee thế nào?", "get_shopee_revenue", { period: { preset: "today" } }],
+    ["Top 5 sản phẩm bán chạy tuần này?", "get_top_selling_products", { limit: 5, period: { preset: "this_week" } }],
+    ["Quảng cáo Shopee hôm nay chi bao nhiêu?", "get_shopee_ads_performance", { period: { preset: "today" } }],
+    ["ROAS là gì?", "explain_business_term", { term: "roas_acos_cpc" }],
+  ];
+  for (const audience of ["private", "group"] as const) {
+    for (const [question, toolName, expected] of cases) {
+      const executed: Array<{ name: string; args: unknown }> = [];
+      const reg = new SystemToolRegistry();
+      for (const def of createDefaultRegistry().list()) reg.register({ ...def, run: async (args: unknown) => {
+        executed.push({ name: def.name, args });
+        return done({ data: {}, lines: ["Báo cáo từ hệ thống"], source: src(def.name), rowCount: 0, scope: {} });
+      } });
+      const { d, store, provider } = deps({ reg, ai: getAiConfig({ AI_PROVIDER: "openai", OPENAI_API_KEY: "k", AI_ENABLED: "true", AI_DATA_SHARING_POLICY: "full" }) });
+      let providerCreated = false;
+      d.provider = () => { providerCreated = true; throw new Error("routine reports must not create an AI provider"); };
+      const r = await askSystemAssistant(d, { identity: { status: "resolved", actor: actor(ADMIN, "admin") }, channel: { ...ctx(audience, "zalo_oa"), sharedToolNames: reg.list().map((t) => t.name) }, question });
+      assert.equal(r.status, "answered", question);
+      assert.equal(r.meta.planner, "rules", question);
+      assert.equal(r.meta.synthesis, "formatter", question);
+      assert.deepEqual(executed.map((e) => e.name), [toolName], question);
+      for (const [key, value] of Object.entries(expected ?? {})) assert.deepEqual((executed[0]!.args as Record<string, unknown>)[key], value, question);
+      assert.equal(providerCreated, false, question);
+      assert.equal(provider.calls.length, 0, question);
+      assert.equal(store.reserves, 0, question);
+    }
+  }
+});
+
+it("named supplier filters still go through model planning instead of silently returning every supplier", async () => {
+  const { d, provider } = deps({ ai: aiFake(), script: scripted({ action: "clarify", calls: [], message: "Bạn muốn xem NCC Tuấn Hậu phải không?" }) });
+  const r = await ask(d, "Công nợ NCC Tuấn Hậu");
+  assert.equal(r.status, "clarify");
+  assert.equal(provider.calls.length, 1);
+  assert.deepEqual(runs, []);
+});
+
+
+it("unavailable AI never drops an unfamiliar supplier filter to return all debts", async () => {
+  for (const question of ["Công nợ NCC Tuấn Hậu", "Công nợ NCC Minh"]) {
+    const { d, provider, store } = deps();
+    const r = await ask(d, question);
+    assert.equal(r.status, "clarify");
+    assert.deepEqual(runs, []);
+    assert.equal(provider.calls.length, 0);
+    assert.equal(store.reserves, 0);
+  }
 });

@@ -19,6 +19,7 @@ export default async function OaAssistantPage() {
   return <PageContainer>
     <PageHeader title="Trợ lý nghiệp vụ trên Zalo OA" description="Gửi câu hỏi trong Zalo và nhận câu trả lời ngay tại OA. Trang này quản lý và hướng dẫn sử dụng trợ lý." />
     <Callout tone={enabled ? "info" : "warning"} title={enabled ? "Hỏi đáp trên OA đã bật" : "Hỏi đáp trên OA chưa bật"}>Trợ lý chỉ đọc dữ liệu theo quyền tài khoản đã liên kết. Không tạo hóa đơn, thanh toán hay thay đổi quảng cáo.</Callout>
+    <Callout tone="info" title="Báo cáo trực tiếp và phân tích AI">Các câu hỏi cơ bản về hàng về, công nợ, hóa đơn còn nợ, thanh toán, Shopee và định nghĩa chỉ số được hệ thống trả lời trực tiếp, không gọi API AI. Yêu cầu phân tích, so sánh, tìm nguyên nhân hoặc câu hỏi có chi tiết chưa nhận diện chắc mới dùng AI và tính vào hạn mức. Trong nhóm, /ai chỉ là cách gọi trợ lý, không ép dùng GPT.</Callout>
     <Callout tone={status.model.ready ? "info" : "warning"} title={`Mô hình: ${status.model.provider} · ${status.model.name ?? "chưa cấu hình"}`}>
       {status.model.ready ? "Cấu hình mô hình đã đủ; việc gọi AI còn theo chính sách dữ liệu và hạn mức." : "Chưa đủ cấu hình để gọi mô hình. Báo cáo theo quy tắc vẫn hoạt động."}
       {getZaloWebhookConfig().gmfEnabled ? " Trong nhóm GMF duy nhất, dùng /ai rồi nhập câu hỏi hoặc nhắc tên OA. Trợ lý kiểm tra tài khoản và quyền của người hỏi; câu trả lời hiển thị cho mọi thành viên trong nhóm." : " Hỏi đáp trong nhóm GMF chưa bật."}

@@ -29,9 +29,14 @@ chọn công cụ và phân tích; không mở quyền đọc SQL, ghi nghiệp 
 khách hàng trong đơn Shopee hoặc bỏ kiểm tra nguồn/số liệu. Nếu giữ `none`,
 trợ lý vẫn trả lời theo quy tắc và không gọi model. Hạn mức mặc định là 50 lần
 gọi model/ngày toàn hệ thống, 20 lần/người/ngày; một câu hỏi có thể dùng hai
-lần gọi (định tuyến và tổng hợp). Báo cáo thường chỉ gọi phần định tuyến;
-phần trình bày vẫn theo mẫu đã duyệt để giữ mã/ngày hóa đơn. Chỉ yêu cầu
-phân tích, so sánh, giải thích mới dùng model tổng hợp thêm. Gói ChatGPT không thay cho thanh toán API.
+lần gọi (định tuyến và tổng hợp). Báo cáo cơ bản được nhận diện bằng quy tắc
+và trình bày theo mẫu: không tạo provider, không gọi OpenAI, không trừ hạn mức
+model. Bao gồm hàng đã về/còn thiếu, công nợ, hóa đơn còn nợ, thanh toán,
+tổng quan/doanh số/top sản phẩm/quảng cáo Shopee và định nghĩa chỉ số có sẵn.
+Yêu cầu phân tích, so sánh, nguyên nhân hoặc câu hỏi/bộ lọc chưa hiểu chắc mới
+gọi model. Tên NCC/shop lạ không bị bỏ qua để trả nhầm báo cáo toàn bộ.
+Nhóm vẫn dùng /ai để gọi bot; tiền tố này không ép gọi GPT.
+Gói ChatGPT không thay cho thanh toán API.
 
 Mỗi request dùng `store:false`, không bật web/file search hay công cụ có phí
 khác. Điều này không đồng nghĩa không lưu dữ liệu ở mọi tầng của OpenAI:

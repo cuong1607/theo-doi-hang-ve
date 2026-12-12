@@ -73,6 +73,26 @@ const KNOWLEDGE_RULES: Array<[RegExp, string]> = [
   [/\b(phieu nhan|phieu nhap|chenh lech)\b/, "phieu_nhan_hang"],
 ];
 
+/** Do not silently drop named suppliers, shops, SKUs or unusual filters.
+ * Routine wording is handled locally; unfamiliar details go to the model.
+ */
+export function isRoutineQuestion(question: string): boolean {
+  const q = foldVi(question).replace(/\btop\s+\d{1,2}\b/g, "top");
+  // The basic invoice report means open invoices. Other statuses need precise planning.
+  if (/\bhoa don\b/.test(q) && !/\b(chua thanh toan|chua tra|con no)\b/.test(q)) return false;
+  if (/\b(ncc|nha cung cap|shop)\s+(?!(?:bao|nao|con|chua|hom|thang|tuan|da|hien|dang|shopee|the|ra|co)\b)[a-z]/.test(q)) return false;
+  const words = new Set(("hom nay qua tuan thang nam truoc nay bay ba muoi ngay gan nhat " +
+    "hang da nhan ve nhung gi nhap phieu giao du chua con phai thieu nao nha cung cap ncc " +
+    "cong no dang bao nhieu tra hoa don thanh toan mot phan chi cho lan " +
+    "shopee shop san tinh hinh ban doanh thu so gmv duoc the ra sao " +
+    "top san pham chay nhieu nhat quang cao ads roas acos cpc ctr chien dich " +
+    "la nghia dinh cach tinh nhu khac broad direct " +
+    "xem lay bao cao thong ke tong quan hop toan bo tat ca hien tai " +
+    "toi minh giup vui long hay cho biet va voi cua trong duoi tren " +
+    "huong dan tro ly lam duoc hoi giup help").split(/\s+/));
+  return q.split(/[^a-z0-9]+/).filter(Boolean).every((word) => words.has(word));
+}
+
 export function rulesPlan(question: string, now: Date): Plan {
   const q = foldVi(question).replace(/\s+/g, " ").trim();
   if (!q) return { kind: "clarify", message: HELP_TEXT };
@@ -97,7 +117,10 @@ export function rulesPlan(question: string, now: Date): Plan {
   if (/\b(con phai ve|con thieu|chua ve|chua giao|chua nhan|chua giao du|nhan du|da du chua|giao du chua|xuat bu|nhan thua|giao thua)\b/.test(q)) add("get_outstanding_goods", /\b(xuat bu|nhan thua|giao thua)\b/.test(q) ? { view: "over_received" } : {}); // "nhận dư" folds like "nhận đủ": only unambiguous words
   if (/\b(hang ve|nhap hang|nhan hang|phieu nhan|phieu nhap|giao hang|da giao|ve nhung gi)\b/.test(q) && !calls.some((c) => c.tool === "get_outstanding_goods")) add("get_receiving_status", withPeriod({}));
   if (/\b(quang cao|ads|roas|acos|cpc|ctr|chien dich)\b/.test(q)) add("get_shopee_ads_performance", withPeriod({}));
-  if (/\b(ban chay|chay nhat|top|nhieu don nhat|ban nhieu nhat|san pham nao ban)\b/.test(q)) add("get_top_selling_products", withPeriod({}));
+  if (/\b(ban chay|chay nhat|top|nhieu don nhat|ban nhieu nhat|san pham nao ban)\b/.test(q)) {
+    const top = q.match(/\btop\s+(\d{1,2})\b/);
+    add("get_top_selling_products", withPeriod(top ? { limit: Number(top[1]) } : {}));
+  }
   if (/\b(doanh thu|doanh so|gmv|ban duoc|bao nhieu don)\b/.test(q) && !calls.some((c) => c.tool === "get_top_selling_products")) add("get_shopee_revenue", withPeriod({}));
   if (!calls.length && /\b(shopee|shop|san|tinh hinh ban)\b/.test(q)) add("get_shopee_overview", withPeriod({}));
   if (!calls.length) return { kind: "clarify", message: `Mình chưa hiểu bạn muốn xem dữ liệu nào. ${HELP_TEXT}` };

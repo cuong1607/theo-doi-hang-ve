@@ -6,8 +6,7 @@
 //   3  profile re-read; ai_system:use; per-user rate limit
 //   4  deterministic guard: change requests refused, unanswerable topics told
 //   5  allowed tools = registry ∩ role permissions ∩ audience (PermissionPolicy)
-//   6  plan: Gemini (Phase 04 provider, only the allowed tool names) when the
-//      model + data policy allow it, else the rule planner
+//   6  plan: rules first; model only for explicit analysis or unclear wording
 //   7  every call re-checked: tool exists, still allowed, ≤ N calls
 //   8  arguments validated (strict Zod)
 //   9  execution: profile re-read before EACH call, per-tool timeout, bounded
@@ -29,7 +28,7 @@ import { parseModelJson } from "../ai-assistant/citations.ts";
 import { modelReadiness, type SystemAssistantConfig } from "./config.ts";
 import { parsePlan, planResponseSchema, planSystemPrompt, SYNTHESIS_JSON_SCHEMA, synthesisJson, synthesisSystemPrompt, synthesisUserPrompt, type LabelledResult } from "./gemini-adapter.ts";
 import { IDENTITY_TEXT, loadActor, type IdentityStore } from "./identity.ts";
-import { HELP_TEXT, rulesPlan, type Plan, type PlannedCall } from "./planner.ts";
+import { HELP_TEXT, isRoutineQuestion, rulesPlan, type Plan, type PlannedCall } from "./planner.ts";
 import { canUseAssistant, DENY_TEXT, toolAccess } from "./policy.ts";
 import { validateArgs, type SystemToolRegistry } from "./registry.ts";
 import { fail } from "./tools/common.ts";
@@ -187,6 +186,7 @@ export async function askSystemAssistant(deps: AssistantDeps, req: AskRequest): 
 
   // ---- 4 deterministic guard (no model cost, can't be talked around)
   const guard = rulesPlan(question, now);
+  const wantsAnalysis = /phân tích|so sánh|so với|vì sao|tại sao|giải thích chi tiết|đánh giá|nhận xét|gợi ý|cần chú ý|nguyên nhân|nên /iu.test(question);
   if (guard.kind === "refuse_change") {
     planner = "rules";
     return respond("refused", ASSISTANT_TEXT.readOnly, { reason: "change_request" });
@@ -204,7 +204,13 @@ export async function askSystemAssistant(deps: AssistantDeps, req: AskRequest): 
   planner = "rules";
   if (!ready.ready) notice = ready.reason;
   else if (!sharing.allowed) notice = sharing.reason;
-  if (guard.kind !== "unsupported" && mayUseModel) {
+  const needsModel = wantsAnalysis || guard.kind === "clarify" || !isRoutineQuestion(question);
+  if (guard.kind === "call" && !wantsAnalysis && !isRoutineQuestion(question)) {
+    // If AI is unavailable, do not drop an unfamiliar name/filter and return
+    // a broader report. Ask for clarification instead.
+    plan = { kind: "clarify", message: "Mình chưa xác định chắc phạm vi hoặc bộ lọc trong câu hỏi. Bạn nêu rõ loại báo cáo, tên NCC/shop và thời gian cần xem nhé." };
+  }
+  if (guard.kind !== "unsupported" && needsModel && mayUseModel) {
     const recent = (req.channel.recentQuestions ?? []).slice(-4).map((q) => q.slice(0, 500));
     const history = recent.length ? `Ngữ cảnh: các câu hỏi trước (không phải quyền truy cập, không phải số liệu hiện tại): ${JSON.stringify(sharing.redact ? recent.map((q) => redact(q).text) : recent)}.\n` : "";
     const planQuestion = sharing.allowed && sharing.redact ? redact(question).text : question;
@@ -285,8 +291,7 @@ export async function askSystemAssistant(deps: AssistantDeps, req: AskRequest): 
   let outCaveats: string[];
   // Preserve the approved report layout and invoice dates. Use model wording
   // for explicit analysis, rather than rewriting every routine report.
-  const wantsAnalysis = /phân tích|so sánh|so với|vì sao|tại sao|giải thích|đánh giá|nhận xét|gợi ý|cần chú ý|nguyên nhân|nên /iu.test(question);
-  if (mayUseModel && !sharing.redact && (deps.aiConfig.provider !== "openai" || wantsAnalysis)) {
+  if (mayUseModel && !sharing.redact && needsModel) {
     const out = await callModel(deps, actor, req.channel.channel, "system_answer", synthesisSystemPrompt(now), synthesisUserPrompt(question, results), SYNTHESIS_JSON_SCHEMA);
     const parsed = out.ok ? parseModelJson(out.text, synthesisJson) : null;
     const checked = parsed?.ok ? validateSynthesis(parsed.value, results, question) : null;
