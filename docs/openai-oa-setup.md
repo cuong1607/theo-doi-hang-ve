@@ -55,19 +55,17 @@ mention OA bằng chức năng của Zalo. Tin trò chuyện thường và tin O
 không kích hoạt bot. Người dùng phải LINK ở chat riêng; không tiêu thụ mã LINK
 trong nhóm. Tin từ người chưa liên kết không được dùng để đọc dữ liệu nghiệp vụ.
 
-Server kiểm tra mỗi lượt hỏi: OA quản lý đúng một nhóm đang enabled, ID webhook
-khớp nhóm đó, danh sách thành viên đầy đủ và có người gửi. Nếu OA có nhiều nhóm,
-quyền API thiếu hoặc danh sách thành viên bị cắt thì không trả báo cáo nghiệp vụ.
-Riêng API thành viên trả -501 sau khi đã xác minh đúng nhóm duy nhất: cho
-phép câu hỏi kiến thức chung qua GPT, với danh sách công cụ nghiệp vụ/shop
-rỗng. Không dùng lỗi này làm quyền để đọc hay gửi báo cáo nội bộ.
-Hiện hỗ trợ đọc đầy đủ tối đa 100 thành viên; nhóm lớn hơn bị từ chối.
+Server kiểm tra mỗi lượt hỏi: OA quản lý đúng một nhóm đang enabled và ID
+webhook khớp nhóm đó. Không gọi API danh sách thành viên. Theo yêu cầu chủ hệ
+thống ngày 12/12/2026, quyền báo cáo trong nhóm dựa trên tài khoản người gửi
+trong webhook đã xác minh chữ ký, giống chat riêng: liên kết hoạt động, quyền
+vai trò và quyền shop. Không tự nâng vai trò hay cấp thêm shop.
 
-Báo cáo nhóm chỉ dùng quyền chung của mọi thành viên đang hoạt động và liên
-kết. Shopee còn yêu cầu mọi thành viên đều có quyền admin theo rollout hiện tại
-và chỉ truy vấn phần giao shop được tất cả cấp quyền. Thành viên chưa liên kết
-hoặc thiếu quyền thì chỉ còn công cụ kiến thức chung, không công khai báo cáo.
-Không tự thay quyền admin của OA hoặc vai trò nhóm trên Zalo.
+Câu trả lời có dữ liệu nội bộ sẽ hiển thị cho mọi thành viên nhóm. Người chưa
+liên kết nhận: “Bạn chưa có trong hệ thống, hãy nhờ anh Cường thêm bạn vào nhé.”
+Họ không được đọc dữ liệu hoặc gọi GPT; nội dung câu hỏi không được lưu.
+Chat riêng giới hạn tần suất thông báo; trong nhóm trả thông báo khi có /ai
+hoặc nhắc OA. Tài khoản bị khóa vẫn bị từ chối.
 
 Ngữ cảnh chỉ gồm tối đa bốn câu hỏi trước của chính người gửi trong cùng luồng,
 từ thời điểm liên kết hiện tại. Không dùng câu trả lời/số liệu cũ làm quyền truy

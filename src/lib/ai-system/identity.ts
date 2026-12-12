@@ -95,6 +95,6 @@ export async function linkPersonalIdentity(store: IdentityStore, input: { connec
 export { LINK_CODE_TTL_MINUTES };
 
 export const IDENTITY_TEXT = {
-  unlinked: "Tài khoản Zalo này chưa được liên kết với tài khoản CONGTRANGBEDDING nên trợ lý không thể truy cập dữ liệu. Hãy đăng nhập hệ thống để tạo mã liên kết.",
+  unlinked: "Bạn chưa có trong hệ thống, hãy nhờ anh Cường thêm bạn vào nhé.",
   inactive: "Tài khoản CONGTRANGBEDDING được liên kết đã bị khóa hoặc không còn quyền, nên trợ lý không thể truy cập dữ liệu.",
 } as const;

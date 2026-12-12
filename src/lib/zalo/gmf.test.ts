@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { soleGmfAudience, sendGmfText } from "./gmf.ts";
-import { sharedGmfAccess } from "../ai-system/gmf-access.ts";
+import { verifySoleGmfGroup, sendGmfText } from "./gmf.ts";
+import { senderGmfAccess } from "../ai-system/gmf-access.ts";
 import { toolAccess } from "../ai-system/policy.ts";
 import { createDefaultRegistry } from "../ai-system/tools/index.ts";
 import type { IdentityStore } from "../ai-system/identity.ts";
@@ -17,46 +17,39 @@ function audienceFetch(over: { total?: number; members?: unknown[]; memberTotal?
     : { total: over.memberTotal ?? 3, members: over.members ?? [{ oa_id: oaId }, { user_id: "111" }, { user_id: "222" }] } });
 }
 
-test("GMF accepts only the sole enabled group with a complete membership list", async () => {
-  assert.deepEqual(await soleGmfAudience("token", groupId, oaId, audienceFetch()), ["111", "222"]);
-  await assert.rejects(soleGmfAudience("token", "another", oaId, audienceFetch()));
-  await assert.rejects(soleGmfAudience("token", groupId, oaId, audienceFetch({ total: 2 })));
-  await assert.rejects(soleGmfAudience("token", groupId, oaId, audienceFetch({ status: "disabled" })));
-  await assert.rejects(soleGmfAudience("token", groupId, oaId, audienceFetch({ memberTotal: 101 })));
-  await assert.rejects(soleGmfAudience("token", groupId, oaId, audienceFetch({ members: [{ oa_id: "untrusted-oa" }], memberTotal: 1 })));
+test("GMF accepts only the sole enabled group and never reads member information", async () => {
+  let calls = 0;
+  await verifySoleGmfGroup("token", groupId, async (url) => {
+    calls++;
+    assert.ok(String(url).includes("getgroupsofoa"));
+    return audienceFetch()(url);
+  });
+  assert.equal(calls, 1);
+  await assert.rejects(verifySoleGmfGroup("token", "another", audienceFetch()));
+  await assert.rejects(verifySoleGmfGroup("token", groupId, audienceFetch({ total: 2 })));
+  await assert.rejects(verifySoleGmfGroup("token", groupId, audienceFetch({ status: "disabled" })));
+  await assert.rejects(verifySoleGmfGroup("token", groupId, async () => Response.json({ error: -501 })));
 });
 
-const A = "00000000-0000-0000-0000-000000000001", B = "00000000-0000-0000-0000-000000000002";
-test("restricted GMF member reads allow knowledge only and never grant business access", async () => {
-  const restricted: typeof fetch = async (url) => String(url).includes("getgroupsofoa")
-    ? audienceFetch()(url) : Response.json({ error: -501, message: "Restricted" });
-  const members = await soleGmfAudience("token", groupId, oaId, restricted);
-  assert.deepEqual(members, []);
-  const registry = createDefaultRegistry();
-  const access = await sharedGmfAccess({} as IdentityStore, members, "111", registry.list(), async () => { throw new Error("must not read grants"); });
-  assert.deepEqual(access, { toolNames: [], shopIds: [] });
-  const actor = { userId: A, role: "admin" as const, active: true };
-  for (const tool of registry.list()) assert.equal(toolAccess(tool, actor, "group", access.toolNames).allowed, tool.sensitivity === "knowledge");
-  // A restriction/error before verifying the sole group still fails closed.
-  await assert.rejects(soleGmfAudience("token", "wrong-group", oaId, restricted));
-  await assert.rejects(soleGmfAudience("token", groupId, oaId, async () => Response.json({ error: -501 })));
-});
-function identityStore(over: { unlinked?: boolean; roleB?: string; active?: boolean } = {}): IdentityStore {
-  return { oaLink: async (id: string) => id === "111" ? { internalUserId: A } : over.unlinked ? null : { internalUserId: B }, profile: async (id: string) => ({ role: id === A ? "admin" : over.roleB ?? "admin", active: over.active ?? true }) } as IdentityStore;
+const A = "00000000-0000-0000-0000-000000000001";
+function identityStore(role = "admin", active = true, linked = true): IdentityStore {
+  return {
+    oaLink: async (id: string) => { assert.equal(id, "111"); return linked ? { internalUserId: A } : null; },
+    profile: async () => ({ role, active }),
+  } as IdentityStore;
 }
 
-test("GMF report access is the intersection of all roles and all shop grants", async () => {
-  const registry = createDefaultRegistry(), debt = registry.get("get_supplier_payables")!;
-  const access = await sharedGmfAccess(identityStore(), ["111", "222"], "111", registry.list(), async (id) => id === A ? ["s1", "s2"] : ["s2", "s3"]);
-  assert.deepEqual(access.shopIds, ["s2"]); assert.ok(access.toolNames.includes("get_supplier_payables"));
-  assert.equal(toolAccess(debt, { userId: A, role: "admin", active: true }, "group").allowed, false);
-  assert.equal(toolAccess(debt, { userId: A, role: "admin", active: true }, "group", access.toolNames).allowed, true);
-  for (const store of [identityStore({ unlinked: true }), identityStore({ roleB: "viewer" }), identityStore({ active: false })]) {
-    assert.deepEqual(await sharedGmfAccess(store, ["111", "222"], "111", registry.list(), async () => ["s1"]), { toolNames: [], shopIds: [] });
+test("GMF uses only the signed sender's role and shops, independent of other members", async () => {
+  const registry = createDefaultRegistry();
+  const access = await senderGmfAccess(identityStore(), "111", registry.list(), async (id) => { assert.equal(id, A); return ["s1", "s2"]; });
+  assert.deepEqual(access.shopIds, ["s1", "s2"]);
+  assert.ok(access.toolNames.includes("get_supplier_payables"));
+  for (const tool of registry.list()) assert.equal(toolAccess(tool, { userId: A, role: "admin", active: true }, "group", access.toolNames).allowed, toolAccess(tool, { userId: A, role: "admin", active: true }, "private").allowed);
+  for (const store of [identityStore("admin", true, false), identityStore("admin", false), identityStore("viewer")]) {
+    assert.deepEqual(await senderGmfAccess(store, "111", registry.list(), async () => { throw new Error("must not read shops"); }), { toolNames: [], shopIds: [] });
   }
-  const staff = await sharedGmfAccess(identityStore({ roleB: "staff" }), ["111", "222"], "111", registry.list(), async () => ["s1"]);
-  assert.ok(!staff.toolNames.some((t) => t.startsWith("get_shopee") || t === "get_top_selling_products"));
-  await assert.rejects(sharedGmfAccess(identityStore(), ["111"], "333", registry.list(), async () => []));
+  const staff = await senderGmfAccess(identityStore("staff"), "111", registry.list(), async () => ["s3"]);
+  for (const name of staff.toolNames) assert.equal(toolAccess(registry.get(name)!, { userId: A, role: "staff", active: true }, "private").allowed, true);
 });
 
 test("GMF transport sends only to a group recipient and never logs token content", async () => {

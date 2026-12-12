@@ -6,10 +6,9 @@
 //   2. the role has ai_system:use
 //   3. the role has EVERY permission the tool requires (the same permissions
 //      that gate the tool's screens — the assistant never sees more)
-//   4. the AUDIENCE may receive the tool's data: a group conversation is
-//      public to all its members, so only "knowledge" tools (definitions, no
-//      live data) are allowed there — whatever the asker's own rights. The
-//      answer is judged by who READS it, not only by who asks.
+//   4. groups default to knowledge only; the sole OA GMF group may receive
+//      business data when its server adapter explicitly authorizes the signed
+//      sender's tools, as approved by the owner. Personal groups stay restricted.
 // Data-scope rules beyond the role (Shopee shop grants) are checked inside
 // the tools, at execution time, on every call.
 // ============================================================
@@ -44,5 +43,5 @@ export const DENY_TEXT: Record<DenyReason, string> = {
   inactive: "Tài khoản không còn hoạt động hoặc chưa được xác minh, nên trợ lý không thể truy cập dữ liệu.",
   no_assistant_permission: "Tài khoản của bạn chưa được cấp quyền dùng Trợ lý hệ thống.",
   missing_permission: "Bạn không có quyền xem loại dữ liệu này.",
-  audience: "Nhóm này chưa có đủ quyền chung để xem báo cáo đó. Mỗi thành viên cần liên kết tài khoản và có quyền phù hợp; bạn có thể nhắn riêng cho OA để xem theo quyền của mình.",
+  audience: "Bạn chưa có quyền xem báo cáo này trong nhóm. Hãy nhờ anh Cường kiểm tra quyền tài khoản của bạn.",
 };

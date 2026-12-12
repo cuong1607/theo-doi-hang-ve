@@ -37,7 +37,7 @@ export interface ResponseConstraints {
 export interface ChannelContext {
   channel: SystemChannel;
   audience: Audience;
-  /** Server-verified intersection of every member's access in the sole GMF group. */
+  /** Server-verified sender access in the owner-approved sole GMF group. */
   sharedToolNames?: readonly string[];
   sharedShopIds?: readonly string[];
   recentQuestions?: readonly string[];

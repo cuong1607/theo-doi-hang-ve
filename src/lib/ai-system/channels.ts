@@ -77,7 +77,7 @@ export const webAdapter: AIChannelAdapter<WebInput, AssistantResponse> = {
 export interface OaInput {
   /** follower id from the SIGNED OA webhook event */
   zaloUserId: string;
-  /** Filled only after server-side sole-group membership checks. */
+  /** Filled only after server-side sole-group and signed-sender permission checks. */
   groupScope?: { groupId: string; toolNames: string[]; shopIds: string[] };
   history?: string[];
 }
@@ -86,7 +86,7 @@ export const oaAdapter: AIChannelAdapter<OaInput, { kind: "text_parts"; parts: s
   channel: "zalo_oa",
   enabled: (deps) => deps.config.oaEnabled,
   async resolve(store, input) {
-    // an OA chat is always 1-1 with the follower
+    // Keep group audience for auditing; scope is authorized from the signed sender.
     return { identity: await resolveOaIdentity(store, input.zaloUserId), context: { channel: "zalo_oa", audience: input.groupScope ? "group" : "private", sharedToolNames: input.groupScope?.toolNames, sharedShopIds: input.groupScope?.shopIds, recentQuestions: input.history?.slice(-4).map((q) => q.slice(0, 500)), conversationRef: input.groupScope?.groupId ?? null, constraints: { maxChars: 6_000, canSend: false } } };
   },
   render: (r) => ({ kind: "text_parts", parts: splitParts(oaReportText(r), 1_900, 3), send: false }),

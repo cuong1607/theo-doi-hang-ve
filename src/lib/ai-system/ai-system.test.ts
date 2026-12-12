@@ -356,7 +356,7 @@ describe("CentralAIAssistant", () => {
     const { d } = deps();
     const r = await ask(d, "Hiện còn nợ nhà cung cấp bao nhiêu?", actor(ADMIN, "admin"), "group");
     assert.equal(r.status, "denied");
-    assert.match(r.answer, /quyền chung/);
+    assert.match(r.answer, /chưa có quyền/);
     assert.ok(!runs.includes("get_supplier_payables"));
     const k = await ask(d, "ROAS là gì?", actor(ADMIN, "admin"), "group");
     assert.equal(k.status, "answered");

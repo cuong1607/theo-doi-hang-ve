@@ -5,8 +5,8 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { sendZaloTextMessage } from "@/lib/zalo/messages";
 import { getValidZaloAccessToken } from "@/lib/zalo/token";
 import { getZaloWebhookConfig } from "@/lib/zalo/webhook-handler";
-import { soleGmfAudience, sendGmfText } from "@/lib/zalo/gmf";
-import { sharedGmfAccess } from "../ai-system/gmf-access.ts";
+import { verifySoleGmfGroup, sendGmfText } from "@/lib/zalo/gmf";
+import { senderGmfAccess } from "../ai-system/gmf-access.ts";
 
 import { DisabledProductAnalyst } from "../product-analyst/provider.ts";
 import { getSystemAssistantDeps } from "../ai-system/server.ts";
@@ -43,8 +43,8 @@ export function getConversationDeps(): ConversationDeps {
         if (!cfg.gmfEnabled || !cfg.oaId) throw new Error("gmf_disabled");
         const token = await getValidZaloAccessToken();
         if (!token.ok) throw new Error("gmf_token_missing");
-        const members = await soleGmfAudience(token.accessToken, groupId, cfg.oaId);
-        const access = await sharedGmfAccess(deps.identityStore, members, zaloUserId, deps.registry.list(), async (userId) => {
+        await verifySoleGmfGroup(token.accessToken, groupId);
+        const access = await senderGmfAccess(deps.identityStore, zaloUserId, deps.registry.list(), async (userId) => {
           const { data, error } = await deps.db.from("ai_user_shop_access").select("shop_id").eq("internal_user_id", userId);
           if (error) throw new Error("gmf_shop_access_unavailable");
           return (data ?? []).map((r) => String(r.shop_id));

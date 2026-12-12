@@ -174,7 +174,7 @@ export const MESSAGES = {
     "Trợ lý phân tích (thử nghiệm). Bạn có thể hỏi:\n• Sản phẩm <tên> tuần này sao?\n• Shop <tên> hôm qua thế nào?\n• Quảng cáo sản phẩm <tên> 7 ngày qua?\n• Công nợ NCC\nSau đó hỏi tiếp \"còn hôm qua?\" để đổi kỳ.",
   supplierDebtFailed: "Mình chưa lấy được công nợ NCC lúc này. Bạn thử lại sau nhé.",
   unknown: "Mình chưa hiểu câu hỏi. Gõ \"hướng dẫn\" để xem các câu hỏi được hỗ trợ.",
-  unlinked: "Tài khoản Zalo này chưa được liên kết với hệ thống. Nếu bạn là quản trị viên, hãy tạo mã liên kết trong ứng dụng rồi gửi: LINK <mã>.",
+  unlinked: "Bạn chưa có trong hệ thống, hãy nhờ anh Cường thêm bạn vào nhé.",
   notAllowed: "Tài khoản liên kết hiện không có quyền dùng trợ lý phân tích.",
   linked: "Hệ thống đã kết nối thành công. Tài khoản Zalo này đã được liên kết.",
   linkFailed: "Mã liên kết không hợp lệ hoặc đã hết hạn.",
@@ -250,15 +250,11 @@ export async function processAcceptedMessage(deps: ConversationDeps, accepted: A
     return "linked";
   }
 
-  // 2. unlinked follower: one notice per interval, otherwise silent (not exposed to all OA followers)
+  // 2. Unlinked senders get the registration notice; private chat notices are throttled.
   const link = accepted.link;
-  if (!link && message.groupId) {
-    await store.setInboundStatus(accepted.messageId, "ignored");
-    return "unlinked_silent";
-  }
   if (!link) {
     const last = conversation.context.unlinkedNoticeAt ? Date.parse(conversation.context.unlinkedNoticeAt) : 0;
-    if (now.getTime() - last < UNLINKED_NOTICE_INTERVAL_MS) {
+    if (!message.groupId && now.getTime() - last < UNLINKED_NOTICE_INTERVAL_MS) {
       await store.setInboundStatus(accepted.messageId, "ignored");
       return "unlinked_silent";
     }

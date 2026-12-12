@@ -513,6 +513,8 @@ test("GMF service isolates group threads, sends to the group and never consumes 
   assert.deepEqual(targets, [{ user: "5550001", group: "group-one" }]);
   assert.equal(await handleIncomingConversationMessage(deps, { ...msg("LINK ABCD2345"), groupId: "group-one" }), "not_allowed");
   assert.equal(targets.length, 1);
-  assert.equal(await handleIncomingConversationMessage(deps, { ...msg("Hôm nay hàng về những gì?", "9990001"), groupId: "group-one" }), "unlinked_silent");
-  assert.equal(targets.length, 1);
+  assert.equal(await handleIncomingConversationMessage(deps, { ...msg("Hôm nay hàng về những gì?", "9990001"), groupId: "group-one" }), "unlinked");
+  assert.equal(MESSAGES.unlinked, "Bạn chưa có trong hệ thống, hãy nhờ anh Cường thêm bạn vào nhé.");
+  assert.equal(targets.length, 2);
+  assert.deepEqual(targets[1], { user: "9990001", group: "group-one" });
 });
