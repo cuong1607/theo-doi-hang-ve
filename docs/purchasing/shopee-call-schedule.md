@@ -62,3 +62,21 @@ chiều, không xác thực/đưa Cừu vào lượt Bali, bỏ trùng cùng ng�
 mới. SQL trên PostgreSQL tạm kiểm tra daily ledger qua hai ngày, finalize lặp,
 unique slot và constraint cấm Cừu vào slot chiều. Callback cron kiểm tra bằng
 HTTP giả: không gọi sớm, suy ra đúng URL, truyền đúng Bearer và probe.
+
+## Kích hoạt production ngày 12/12/2026
+
+- Migration 00089 đã áp dụng, application commit `6a50270` đã deploy READY.
+- Đã bật `enabled=true`, `enabled_from_date=2026-12-13`, chủ lịch là tài khoản
+  active admin đã thực hiện bản gọi hàng thử thành công.
+- Native cron active, chạy mỗi phút; lần kiểm tra 16:40:00 có status succeeded.
+- Probe qua chính hàm cron dùng Vault nhận HTTP 200, không timeout; ứng dụng
+  trả enabled=true, bắt đầu 13/12 và đúng các SKU của bốn lượt. Gọi endpoint
+  không có xác thực trả 401. Probe không quét đơn/gửi tin.
+- Hàm cron thường trả not_due trong ngày 12/12; scheduled runs vẫn 0, tin sent
+  vẫn 2. Daily ledger đã chuyển đúng 105 khóa / 110 sản phẩm của bản thử ngày
+  12/12, không mất lịch sử hoặc gửi lại khi bật lịch.
+- 21 unit tests liên quan đạt, TypeScript/ESLint đạt; SQL tests ledger cũ,
+  daily ledger và callback giả trên PostgreSQL tạm đều đạt.
+
+Lượt hẹn thực tế đầu tiên là 06:20 ngày 13/12; kiểm chứng kích hoạt không được
+coi là đã quan sát một báo cáo tự động tương lai gửi thành công.
