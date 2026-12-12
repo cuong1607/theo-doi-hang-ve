@@ -69,7 +69,9 @@ xóa snapshot/log cũ hoặc thao tác xóa bảng.
 luân phiên 5 shop, cap background, mốc chỉ tiến, đơn hủy và guard privacy. Hai bản
 Vercel đều build thành công, bản cuối READY và health check OK.
 
-Đang để production ở chế độ **một shop pilot**, không tự mở rộng sang 4 shop khác.
+Tại thời điểm kiểm tra 11/12, production ở chế độ **một shop pilot**.
+Ngày 12/12, sau khi chủ hệ thống kết nối đủ 5 shop và yêu cầu kiểm tra đồng bộ,
+đã mở allowlist sang đúng 5 shop; xem [báo cáo mở rộng](shopee-five-shop-health-2026-12-12.md).
 Khi người dùng muốn mở rộng, kết nối các shop và nới allowlist có kiểm soát, sau đó
 đo thời gian chờ/độ mới/rate limit. Giữ `SHOPEE_PRESERVE_HISTORY=true` cho đến khi
 có yêu cầu dọn dữ liệu riêng.
