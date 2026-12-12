@@ -70,9 +70,10 @@ export function parseCallPattern(line: CallLine): PatternLine | null {
   }
   const tail = line.modelSku.trim().replace(/^\S+\s+/, "").replace(/_\s+/g, "_").replace(/\s+_/g, "_");
   const match = tail.match(/^(nt\s*new|[a-z]+)_(.+)_([^_]+)$/i);
-  if (!match || !GROUPS.includes(match[1]!.replace(/\s/g, "").toUpperCase())) {
+  if (!match || match[1]!.toUpperCase() === "THAM") {
     // Some Shopee SKUs omit the separator before "tron". The explicit variation
-    // name is safe to use for this known group; do not invent an unknown group.
+    // name is safe to use for this known group. Other well-formed group codes
+    // (such as TPN) are valid, just like the legacy formatter's extra groups.
     const at = line.modelName.lastIndexOf(",");
     const variation = line.modelName.slice(0, at).trim().match(/^(?:TRÒN|TRON)[ _]+(.+)$/iu);
     if (at > 0 && variation) return { ...line, group: "TRON", pattern: variation[1]!.trim(), size: sizeLabel(line.modelName.slice(at + 1)) };

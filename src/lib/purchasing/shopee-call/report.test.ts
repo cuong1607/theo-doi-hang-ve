@@ -31,6 +31,9 @@ test("Bali grouping keeps leading zeros, normalizes size, sums shops and does no
   assert.match(formatCallReport([a, b]), /BACAU\n120cmx160cm: 04 \(3\)/);
   assert.throws(() => parseCallPattern(line({ modelSku: "unknown" })), /Không nhận diện/);
   assert.equal(parseCallPattern(line({ modelSku: "tham_bali_tron_1mx1mtron_NOEL_09_100cmx100cm", modelName: "TRÒN NOEL_09,100cmx100cm" }))!.pattern, "NOEL_09");
+  const tpn = parseCallPattern(line({ modelSku: "tham_bali_trai_san_80cmx2m tpn_Cỏ Xanh_80cmx200cm", modelName: "TPN_Cỏ Xanh,80cmx200cm" }))!;
+  assert.equal(tpn.group, "TPN"); assert.equal(tpn.pattern, "Cỏ Xanh"); assert.equal(tpn.size, "80cmx200cm");
+  assert.match(formatCallReport([tpn]), /TPN\n80cmx200cm: Cỏ Xanh \(2\)/);
 });
 test("Cuu uses variation name and keeps old 40x40/40x60 exclusions", () => {
   const cuu = (name: string) => parseCallPattern(line({ parentSku: "tham_cuu_to", modelName: name }));
