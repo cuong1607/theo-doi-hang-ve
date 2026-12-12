@@ -1,0 +1,222 @@
+import "server-only";
+import { randomUUID } from "node:crypto";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { getShopee } from "@/lib/channels/shopee/server";
+import { ShopeeClient } from "@/lib/channels/shopee/client";
+import { RealProductSalesReader } from "@/lib/channels/shopee/product-analytics/sales-reader";
+import { parseSalesOrderListPage } from "@/lib/channels/shopee/product-analytics/sales-sync";
+import { getValidZaloAccessToken } from "@/lib/zalo/token";
+import { getZaloWebhookConfig } from "@/lib/zalo/webhook-handler";
+import { getSoleGmfGroup, sendGmfText, verifySoleGmfGroup } from "@/lib/zalo/gmf";
+import { CALL_STATUSES, readCallLines, parseCallPattern, newCallLines, formatCallReport, callMessageParts, type CallLine } from "./report";
+
+interface Shop { shopId: string; externalShopId: string }
+interface Task extends Shop { from: number; to: number; status: typeof CALL_STATUSES[number] }
+interface VerifyTask extends Shop { orders: string[] }
+interface Progress {
+  tasks: Task[]; task: number; cursor: string; pages: number;
+  pending: string[]; pendingShop: Shop | null;
+  verify: VerifyTask[]; verifyAt: number; apiCalls: number;
+  horizonDays: number; snapshotAt: string; excluded?: number;
+  preparedAt?: string;
+  issues?: Array<{ orderSn: string; sku: string; variation: string; reason: string }>;
+}
+interface Run {
+  id: string; status: string; progress: Progress; lines: CallLine[];
+  report_text: string; group_id: string; error_code: string | null;
+  created_at: string; sent_at: string | null; lease_id: string | null; lease_until: string | null;
+}
+const RUNS = "purchasing_shopee_call_runs", MESSAGES = "purchasing_shopee_call_messages";
+const ACTIVE = ["scanning", "verifying", "ready", "sending", "uncertain"];
+const db = () => createAdminClient();
+function assertDb(error: { message: string } | null) { if (error) throw new Error("call_database_error"); }
+const reader = () => {
+  const { config, service } = getShopee();
+  return new RealProductSalesReader({ client: new ShopeeClient({ partnerId: config.partnerId, partnerKey: config.partnerKey, apiBaseUrl: config.apiBaseUrl, timeoutMs: 8000, maxRetries: 0, maxConcurrent: 1 }), connections: service });
+};
+async function token() {
+  if (!getZaloWebhookConfig().gmfEnabled) throw new Error("gmf_disabled");
+  const t = await getValidZaloAccessToken();
+  if (!t.ok) throw new Error("gmf_token_unavailable");
+  return t.accessToken;
+}
+export async function callRunView(run: Run) {
+  const { data: messages, error } = await db().from(MESSAGES).select("part,status,error_code,provider_message_id").eq("run_id", run.id).order("part");
+  assertDb(error);
+  return {
+    id: run.id, status: run.status, createdAt: run.created_at, sentAt: run.sent_at,
+    report: run.report_text, error: run.error_code, apiCalls: run.progress.apiCalls,
+    scannedTasks: run.progress.task, totalTasks: run.progress.tasks.length,
+    verifyAt: run.progress.verifyAt, verifyTotal: run.progress.verify.length,
+    lines: run.lines.length, quantity: run.lines.reduce((n, l) => n + l.quantity, 0),
+    excluded: run.progress.excluded ?? 0, horizonDays: run.progress.horizonDays,
+    issues: run.progress.issues ?? [],
+    messages: messages ?? [],
+  };
+}
+export async function recentCallRuns() {
+  const { data, error } = await db().from(RUNS).select("*").order("created_at", { ascending: false }).limit(8);
+  assertDb(error);
+  return Promise.all((data as Run[] ?? []).map(callRunView));
+}
+export async function createCallRun(userId: string) {
+  const { data: active, error: activeError } = await db().from(RUNS).select("*").in("status", ACTIVE).limit(1).maybeSingle();
+  assertDb(activeError);
+  if (active) return callRunView(active as Run);
+  const group = await getSoleGmfGroup(await token());
+  const { data: shops, error } = await db().from("shops").select("id,external_shop_id,shop_connections(connection_status)").eq("channel", "shopee").eq("data_source", "live").eq("is_active", true).order("id");
+  assertDb(error);
+  if (shops?.length !== 5) throw new Error("need_five_connected_shops");
+  for (const shop of shops) {
+    const connections = Array.isArray(shop.shop_connections) ? shop.shop_connections : [shop.shop_connections];
+    if (!shop.external_shop_id || !connections.some((c) => c?.connection_status === "connected")) throw new Error("need_five_connected_shops");
+  }
+  const now = new Date(), to = Math.floor(now.getTime() / 1000), horizonDays = 90;
+  const tasks: Task[] = [];
+  // A fixed provider scan horizon, not a today-only report. Small windows avoid
+  // Shopee's 15-day request limit; filters are applied at the provider AND locally.
+  for (let end = to; end > to - horizonDays * 86400; end -= 15 * 86400) {
+    const from = Math.max(to - horizonDays * 86400, end - 15 * 86400 + 1);
+    for (const shop of shops) for (const status of CALL_STATUSES) tasks.push({ shopId: shop.id, externalShopId: String(shop.external_shop_id), from, to: end, status });
+  }
+  const progress: Progress = { tasks, task: 0, cursor: "", pages: 0, pending: [], pendingShop: null, verify: [], verifyAt: 0, apiCalls: 0, horizonDays, snapshotAt: now.toISOString() };
+  const inserted = await db().from(RUNS).insert({ created_by: userId, progress, group_id: group }).select("*").single();
+  if (inserted.error?.code === "23505") {
+    const current = await db().from(RUNS).select("*").in("status", ACTIVE).single(); assertDb(current.error);
+    return callRunView(current.data as Run);
+  }
+  assertDb(inserted.error);
+  return callRunView(inserted.data as Run);
+}
+
+export async function advanceCallRun(id: string, action: "step" | "send" | "cancel") {
+  const leaseId = randomUUID(), now = new Date();
+  const { data, error } = await db().from(RUNS).update({ lease_id: leaseId, lease_until: new Date(now.getTime() + 90000).toISOString() }).eq("id", id).in("status", ACTIVE).or(`lease_until.is.null,lease_until.lt.${now.toISOString()}`).select("*").maybeSingle();
+  assertDb(error);
+  if (!data) {
+    const current = await db().from(RUNS).select("*").eq("id", id).single(); assertDb(current.error);
+    return { ...await callRunView(current.data as Run), busy: ACTIVE.includes(current.data.status) };
+  }
+  const run = data as Run;
+  const save = async (patch: Partial<Run>) => {
+    const { data, error } = await db().from(RUNS).update({ ...patch, updated_at: new Date().toISOString() }).eq("id", id).eq("lease_id", leaseId).select("*").single();
+    assertDb(error); Object.assign(run, data);
+  };
+  try {
+    if (action === "cancel") {
+      const { count, error } = await db().from(MESSAGES).select("part", { count: "exact", head: true }).eq("run_id", id).in("status", ["sent", "sending", "uncertain"]);
+      assertDb(error);
+      if (count) throw new Error("cannot_cancel_after_delivery");
+      await save({ status: "cancelled", error_code: null });
+    } else if (run.status === "uncertain") {
+      return await callRunView(run);
+    } else if (action === "step" && ["scanning", "verifying"].includes(run.status)) {
+      await scanStep(run, save);
+    } else if (action === "send" && ["ready", "sending"].includes(run.status)) {
+      await sendStep(run, leaseId, save);
+    }
+    return await callRunView(run);
+  } catch (error) {
+    const code = error instanceof Error && /^[a-z_]{3,80}$/.test(error.message) ? error.message : "call_processing_failed";
+    await save({ error_code: code });
+    // No automatic retry or advance on errors; all successful checkpoints remain.
+    return { ...await callRunView(run), stopped: true };
+  } finally {
+    const released = await db().from(RUNS).update({ lease_id: null, lease_until: null }).eq("id", id).eq("lease_id", leaseId);
+    assertDb(released.error);
+  }
+}
+
+async function scanStep(run: Run, save: (patch: Partial<Run>) => Promise<void>) {
+  const p = structuredClone(run.progress), lines = new Map(run.lines.map((l) => [l.key, l]));
+  if (p.apiCalls >= 2000 || lines.size > 5000) throw new Error("call_scan_limit_reached");
+  if (run.status === "scanning") {
+    if (p.pending.length && p.pendingShop) {
+      const orders = p.pending.slice(0, 50);
+      const result = readCallLines(await reader().getOrderDetails(p.pendingShop, orders), p.pendingShop.shopId, orders);
+      for (const line of result.lines) lines.set(line.key, line);
+      p.pending = p.pending.slice(orders.length); p.apiCalls++;
+    } else if (p.task < p.tasks.length) {
+      const task = p.tasks[p.task]!;
+      const raw = await reader().listOrders(task, { timeRangeField: "create_time", timeFrom: task.from, timeTo: task.to, cursor: p.cursor, orderStatus: task.status });
+      if (typeof (raw as { response?: { more?: unknown } })?.response?.more !== "boolean") throw new Error("shopee_invalid_page");
+      const page = parseSalesOrderListPage(raw);
+      if (page.more && (!page.nextCursor || page.nextCursor === p.cursor)) throw new Error("shopee_repeated_cursor");
+      p.pending = page.orderSns; p.pendingShop = { shopId: task.shopId, externalShopId: task.externalShopId };
+      p.cursor = page.more ? page.nextCursor! : ""; p.apiCalls++; p.pages++;
+      if (!page.more) p.task++;
+    } else {
+      const shops = new Map(p.tasks.map((t) => [t.shopId, t]));
+      for (const [shopId, shop] of shops) {
+        const orders = [...new Set([...lines.values()].filter((l) => l.shopId === shopId).map((l) => l.orderSn))];
+        for (let i = 0; i < orders.length; i += 50) p.verify.push({ shopId, externalShopId: shop.externalShopId, orders: orders.slice(i, i + 50) });
+      }
+      await save({ status: "verifying", progress: p, error_code: null }); return;
+    }
+    await save({ lines: [...lines.values()], progress: p, error_code: null }); return;
+  }
+  if (p.verifyAt < p.verify.length) {
+    const task = p.verify[p.verifyAt]!;
+    const result = readCallLines(await reader().getOrderDetails(task, task.orders), task.shopId, task.orders);
+    // Re-read every matching order before preparing a call; shipped/cancelled
+    // orders discovered during scanning must not survive into the output.
+    for (const [key, line] of lines) if (line.shopId === task.shopId && task.orders.includes(line.orderSn)) lines.delete(key);
+    for (const line of result.lines) lines.set(line.key, line);
+    p.verifyAt++; p.apiCalls++;
+    await save({ lines: [...lines.values()], progress: p, error_code: null }); return;
+  }
+  const sent = new Map<string, number>(), keys = [...lines.keys()];
+  for (let i = 0; i < keys.length; i += 100) {
+    const result = await db().from("purchasing_shopee_call_ledger").select("line_key,quantity_sent").in("line_key", keys.slice(i, i + 100)); assertDb(result.error);
+    for (const l of result.data ?? []) sent.set(l.line_key, l.quantity_sent);
+  }
+  const fresh = newCallLines([...lines.values()], sent);
+  const parsed: Array<ReturnType<typeof parseCallPattern>> = [];
+  p.issues = [];
+  for (const line of fresh) {
+    try { parsed.push(parseCallPattern(line)); }
+    catch (error) {
+      p.issues.push({ orderSn: line.orderSn, sku: line.modelSku, variation: line.modelName, reason: error instanceof Error ? error.message : "Không nhận diện được mẫu" });
+      if (p.issues.length >= 20) break;
+    }
+  }
+  if (p.issues.length) {
+    await save({ progress: p, error_code: "call_pattern_review_required" });
+    throw new Error("call_pattern_review_required");
+  }
+  const included = parsed.filter((l) => l !== null);
+  p.excluded = fresh.reduce((n, line, i) => n + (parsed[i] === null ? line.quantity : 0), 0);
+  const body = formatCallReport(included);
+  if (!body) { await save({ status: "empty", lines: [], progress: p, report_text: "Không có đơn/dòng hàng mới đủ điều kiện gọi hàng.", error_code: null }); return; }
+  const report = `📅 ${new Date().toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" })}\nNguồn: 5 shop · Chưa xử lý / Đã xử lý\nChỉ số lượng chưa gọi ở các bản đã gửi trước.\n\n${body}\n\nTổng: ${included.reduce((n, l) => n + l.quantity, 0)} sản phẩm · ${new Set(included.map((l) => `${l.shopId}:${l.orderSn}`)).size} đơn\nĐã loại Cừu 40×40 và 40×60: ${p.excluded} sản phẩm.\nMã bản gọi: ${run.id.slice(0, 8)} · Quét ${p.horizonDays} ngày gần nhất.`;
+  const parts = callMessageParts(report);
+  // Only undelivered drafts may be replaced. The run is still verifying and
+  // cannot be sent until all new parts have been written.
+  const removed = await db().from(MESSAGES).delete().eq("run_id", run.id).in("status", ["pending", "failed"]); assertDb(removed.error);
+  const inserted = await db().from(MESSAGES).upsert(parts.map((text, part) => ({ run_id: run.id, part, text, status: "pending" })), { onConflict: "run_id,part" }); assertDb(inserted.error);
+  p.preparedAt = new Date().toISOString();
+  await save({ status: "ready", lines: included, report_text: report, progress: p, error_code: null });
+}
+
+async function sendStep(run: Run, leaseId: string, save: (patch: Partial<Run>) => Promise<void>) {
+  if (run.status === "ready" && (!run.progress.preparedAt || Date.now() - Date.parse(run.progress.preparedAt) > 120000)) {
+    await save({ status: "verifying", progress: { ...run.progress, verifyAt: 0, preparedAt: undefined }, error_code: "call_refresh_before_send" });
+    return;
+  }
+  const messages = await db().from(MESSAGES).select("*").eq("run_id", run.id).order("part"); assertDb(messages.error);
+  if (messages.data?.some((m) => ["sending", "uncertain"].includes(m.status))) { await save({ status: "uncertain", error_code: "delivery_needs_verification" }); return; }
+  const message = messages.data?.find((m) => m.status !== "sent");
+  if (!message) {
+    const result = await db().rpc("finish_purchasing_shopee_call", { p_run_id: run.id, p_lease_id: leaseId }); assertDb(result.error);
+    if (!result.data) throw new Error("call_finish_incomplete");
+    run.status = "sent"; run.sent_at = new Date().toISOString(); return;
+  }
+  const accessToken = await token();
+  await verifySoleGmfGroup(accessToken, run.group_id);
+  await save({ status: "sending", error_code: null });
+  const claimed = await db().from(MESSAGES).update({ status: "sending", error_code: null }).eq("run_id", run.id).eq("part", message.part).in("status", ["pending", "failed"]).select("part").single(); assertDb(claimed.error);
+  const response = await sendGmfText(accessToken, run.group_id, message.text);
+  const status = response.ok ? "sent" : response.errorCode === "gmf_send_failed" ? "uncertain" : "failed";
+  const updated = await db().from(MESSAGES).update({ status, provider_message_id: response.ok ? response.providerMessageId : null, error_code: response.ok ? null : response.errorCode, sent_at: response.ok ? new Date().toISOString() : null }).eq("run_id", run.id).eq("part", message.part); assertDb(updated.error);
+  if (!response.ok) { await save({ status: status === "uncertain" ? "uncertain" : "sending", error_code: status === "uncertain" ? "delivery_needs_verification" : "gmf_send_rejected" }); throw new Error(run.error_code!); }
+}

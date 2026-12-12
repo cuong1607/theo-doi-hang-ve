@@ -1,0 +1,83 @@
+"use client";
+import { useState } from "react";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+
+interface RunView {
+  id: string; status: string; report: string; error: string | null;
+  scannedTasks: number; totalTasks: number; verifyAt: number; verifyTotal: number;
+  lines: number; quantity: number; excluded: number; apiCalls: number;
+  createdAt: string; sentAt: string | null; busy?: boolean; stopped?: boolean;
+  messages: Array<{ part: number; status: string; provider_message_id: string | null }>;
+  issues?: Array<{ orderSn: string; sku: string; variation: string; reason: string }>;
+}
+const names: Record<string, string> = { scanning: "Đang đọc Shopee", verifying: "Đang kiểm tra lại trạng thái đơn", ready: "Đã tạo bản gọi hàng, chưa gửi", sending: "Đang gửi vào GMF", sent: "Đã gửi GMF và ghi nhận chống trùng", empty: "Không có hàng mới đủ điều kiện", failed: "Cần kiểm tra", uncertain: "Cần đối chiếu tin đã gửi trong GMF", cancelled: "Đã hủy lượt thử" };
+async function post(action: string, id?: string): Promise<RunView> {
+  const res = await fetch("/api/purchasing/shopee-call", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action, ...(id ? { id } : {}) }) });
+  const body = await res.json();
+  if (!res.ok) throw new Error(body.error ?? "Không thực hiện được thao tác.");
+  return body.run;
+}
+export function ShopeeCallPanel({ initialRuns }: { initialRuns: RunView[] }) {
+  const [runs, setRuns] = useState<RunView[]>(initialRuns), [current, setCurrent] = useState<RunView | null>(initialRuns[0] ?? null);
+  const [running, setRunning] = useState(false), [error, setError] = useState("");
+  const reload = async () => {
+    const response = await fetch("/api/purchasing/shopee-call", { cache: "no-store" });
+    const body = await response.json();
+    if (!response.ok) throw new Error(body.error ?? "Không đọc được lịch sử.");
+    setRuns(body.runs); setCurrent(body.runs[0] ?? null);
+  };
+  async function drive(start?: RunView, sendWhenReady = true) {
+    setRunning(true); setError("");
+    try {
+      let run = start ?? await post("create"); setCurrent(run);
+      while (["scanning", "verifying"].includes(run.status)) {
+        run = await post("step", run.id); setCurrent(run);
+        if (run.stopped) throw new Error(`Đã tạm dừng: ${run.error}. Tiến độ đã lưu; bạn có thể thử tiếp.`);
+        await new Promise((r) => setTimeout(r, run.busy ? 2500 : 150));
+      }
+      if (sendWhenReady && ["ready", "sending"].includes(run.status)) await send(run);
+      else await reload();
+    } catch (e) { setError(e instanceof Error ? e.message : "Không chạy được lượt thử."); }
+    finally { setRunning(false); }
+  }
+  async function send(initial = current) {
+    if (!initial) return;
+    setRunning(true); setError("");
+    try {
+      let run = initial;
+      while (["ready", "sending"].includes(run.status)) {
+        run = await post("send", run.id); setCurrent(run);
+        if (run.stopped) throw new Error("Gửi chưa hoàn tất. Xem trạng thái từng tin trước khi thử tiếp.");
+        await new Promise((r) => setTimeout(r, run.busy ? 2500 : 300));
+      }
+      await reload();
+    } catch (e) { setError(e instanceof Error ? e.message : "Không gửi được."); }
+    finally { setRunning(false); }
+  }
+  return <div className="space-y-5">
+    <Card><CardHeader><CardTitle>Chạy thử gọi hàng từ 5 shop Shopee</CardTitle></CardHeader><CardContent className="space-y-3 text-sm">
+      <p>Chỉ lấy SKU <code>tham_bali_to</code> và <code>tham_cuu_to</code>, trạng thái Chưa xử lý / Đã xử lý. Chỉ gọi số lượng chưa có trong các bản đã gửi GMF trước đó; bỏ Cừu 40×40 và 40×60 như mẫu cũ.</p>
+      <p>Đọc trực tiếp Shopee, chia lượt quét 90 ngày gần nhất. Không giới hạn riêng hôm nay. Không lưu thông tin khách hàng, không dùng GPT. Chưa bật lịch 6:20 sáng.</p>
+      <p>Bấm chạy thử để quét, tạo text và gửi vào GMF. Có thể chọn chỉ xem trước. Nếu đóng trang khi đang quét, mở lại và bấm tiếp tục.</p>
+      <div className="flex flex-wrap gap-2">
+        <Button disabled={running || !!current && ["scanning", "verifying", "ready", "sending", "uncertain"].includes(current.status)} onClick={() => void drive()}>Chạy thử và gửi GMF</Button>
+        <Button variant="outline" disabled={running || !!current && ["scanning", "verifying", "ready", "sending", "uncertain"].includes(current.status)} onClick={() => void drive(undefined, false)}>Chỉ quét và xem trước</Button>
+        {current && ["scanning", "verifying"].includes(current.status) && <Button disabled={running} onClick={() => void drive(current)}>Tiếp tục quét</Button>}
+        {current && ["ready", "sending"].includes(current.status) && <Button disabled={running} onClick={() => void send()}>{current.status === "ready" ? "Gửi bản này vào GMF" : "Tiếp tục gửi các tin còn lại"}</Button>}
+        <Button variant="outline" disabled={running} onClick={() => void reload().catch((e) => setError(e.message))}>Tải lại trạng thái</Button>
+        {current && ["scanning", "verifying", "ready"].includes(current.status) && <Button variant="outline" disabled={running} onClick={() => { setRunning(true); void post("cancel", current.id).then(() => reload()).catch((e) => setError(e.message)).finally(() => setRunning(false)); }}>Hủy lượt chưa gửi</Button>}
+      </div>
+      {error && <p role="alert" className="text-destructive">{error}</p>}
+    </CardContent></Card>
+    {current && <Card><CardHeader><CardTitle>{names[current.status] ?? current.status}</CardTitle></CardHeader><CardContent className="space-y-3 text-sm">
+      <p>Quét: {current.scannedTasks}/{current.totalTasks} · Kiểm tra lại: {current.verifyAt}/{current.verifyTotal} · API Shopee: {current.apiCalls}</p>
+      {current.report && <pre className="whitespace-pre-wrap break-words rounded-md border bg-muted/30 p-4 font-sans">{current.report}</pre>}
+      {current.messages.length > 0 && <p>Tin nhắn: {current.messages.map((m) => `${m.part + 1}: ${m.status}`).join(" · ")}</p>}
+      {current.status === "uncertain" && <p className="text-destructive">Có tin chưa rõ Zalo đã nhận hay chưa. Hệ thống đã dừng, không tự gửi lại và không cho tạo bản mới để tránh gọi trùng. Cần đối chiếu GMF trước khi xử lý tiếp.</p>}
+      {current.error && <p className="text-destructive">Mã kiểm tra: {current.error}</p>}
+      {!!current.issues?.length && <div className="space-y-2"><p className="font-medium">Chưa gửi vì có mẫu chưa nhận diện chắc. Không tự bỏ các dòng này:</p>{current.issues.map((issue, i) => <p key={i} className="rounded border p-2">Đơn {issue.orderSn} · {issue.sku || "thiếu SKU"} · {issue.variation || "thiếu phân loại"}: {issue.reason}</p>)}</div>}
+    </CardContent></Card>}
+    <Card><CardHeader><CardTitle>Các lượt gần đây</CardTitle></CardHeader><CardContent className="space-y-2 text-sm">{runs.length ? runs.map((r) => <button key={r.id} className="block text-left underline" disabled={running} onClick={() => setCurrent(r)}>{new Date(r.createdAt).toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" })} · {names[r.status] ?? r.status} · {r.id.slice(0, 8)}</button>) : <p>Chưa có lượt thử.</p>}</CardContent></Card>
+  </div>;
+}

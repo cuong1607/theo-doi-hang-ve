@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 
 import {
   listDistinctCatalogSizes,
@@ -21,13 +22,13 @@ export default async function PurchasingCallPage() {
   ]);
 
   return (
-    <PurchasingCallWorkspace
+    <><div className="px-6 pt-4"><Link href="/apps/purchasing/shopee" className="text-sm font-medium underline">Chạy thử gọi hàng Bali To / Cừu To từ Shopee → GMF (quản trị viên)</Link></div><PurchasingCallWorkspace
       mode="desktop"
       userId={user.id}
       groups={groups}
       initialItems={productsRes.items}
       initialTotal={productsRes.total}
       initialSizes={sizes}
-    />
+    /></>
   );
 }

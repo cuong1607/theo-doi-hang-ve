@@ -26,6 +26,7 @@ export interface ListOrdersRequest {
   timeFrom: number;
   timeTo: number;
   cursor: string;
+  orderStatus?: "READY_TO_SHIP" | "PROCESSED";
 }
 
 export interface ProductSalesReader {
@@ -77,6 +78,7 @@ export class RealProductSalesReader implements ProductSalesReader {
       time_to: input.timeTo,
       page_size: PRODUCT_SALES_PAGE_SIZE,
       cursor: input.cursor,
+      ...(input.orderStatus ? { order_status: input.orderStatus } : {}),
     });
   }
 
@@ -154,7 +156,7 @@ export class FixtureProductSalesReader implements ProductSalesReader {
     const all = [...this.data.orders.values()]
       .filter((o) => {
         const t = Number(o[input.timeRangeField]);
-        return t >= input.timeFrom && t <= input.timeTo;
+        return t >= input.timeFrom && t <= input.timeTo && (!input.orderStatus || o.order_status === input.orderStatus);
       })
       .sort((a, b) => String(a.order_sn).localeCompare(String(b.order_sn)));
     const offset = Number(input.cursor || 0);
