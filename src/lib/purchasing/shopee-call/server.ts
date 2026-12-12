@@ -9,6 +9,7 @@ import { getValidZaloAccessToken } from "@/lib/zalo/token";
 import { getZaloWebhookConfig } from "@/lib/zalo/webhook-handler";
 import { getSoleGmfGroup, sendGmfText, verifySoleGmfGroup } from "@/lib/zalo/gmf";
 import { CALL_STATUSES, readCallLines, parseCallPattern, newCallLines, formatCallReport, callMessageParts, type CallLine } from "./report";
+import { CALL_SCHEDULE, callingDate, type CallSlotKey } from "./schedule";
 
 interface Shop { shopId: string; externalShopId: string }
 interface Task extends Shop { from: number; to: number; status: typeof CALL_STATUSES[number] }
@@ -23,8 +24,10 @@ interface Progress {
 }
 interface Run {
   id: string; status: string; progress: Progress; lines: CallLine[];
+  created_by: string;
   report_text: string; group_id: string; error_code: string | null;
   created_at: string; sent_at: string | null; lease_id: string | null; lease_until: string | null;
+  call_date: string; source: "manual" | "scheduled"; schedule_slot: CallSlotKey | null; target_skus: CallLine["parentSku"][];
 }
 const RUNS = "purchasing_shopee_call_runs", MESSAGES = "purchasing_shopee_call_messages";
 const ACTIVE = ["scanning", "verifying", "ready", "sending", "uncertain"];
@@ -51,6 +54,7 @@ export async function callRunView(run: Run) {
     lines: run.lines.length, quantity: run.lines.reduce((n, l) => n + l.quantity, 0),
     excluded: run.progress.excluded ?? 0, horizonDays: run.progress.horizonDays,
     issues: run.progress.issues ?? [],
+    callDate: run.call_date, source: run.source, scheduleSlot: run.schedule_slot, targetSkus: run.target_skus,
     messages: messages ?? [],
   };
 }
@@ -59,7 +63,12 @@ export async function recentCallRuns() {
   assertDb(error);
   return Promise.all((data as Run[] ?? []).map(callRunView));
 }
-export async function createCallRun(userId: string) {
+export async function createCallRun(userId: string, scheduled?: { date: string; slot: CallSlotKey }) {
+  if (scheduled) {
+    const existing = await db().from(RUNS).select("*").eq("source", "scheduled").eq("call_date", scheduled.date).eq("schedule_slot", scheduled.slot).maybeSingle();
+    assertDb(existing.error);
+    if (existing.data) return callRunView(existing.data as Run);
+  }
   const { data: active, error: activeError } = await db().from(RUNS).select("*").in("status", ACTIVE).limit(1).maybeSingle();
   assertDb(activeError);
   if (active) return callRunView(active as Run);
@@ -80,8 +89,14 @@ export async function createCallRun(userId: string) {
     for (const shop of shops) for (const status of CALL_STATUSES) tasks.push({ shopId: shop.id, externalShopId: String(shop.external_shop_id), from, to: end, status });
   }
   const progress: Progress = { tasks, task: 0, cursor: "", pages: 0, pending: [], pendingShop: null, verify: [], verifyAt: 0, apiCalls: 0, horizonDays, snapshotAt: now.toISOString() };
-  const inserted = await db().from(RUNS).insert({ created_by: userId, progress, group_id: group }).select("*").single();
+  const slot = scheduled ? CALL_SCHEDULE.find((s) => s.key === scheduled.slot) : null;
+  if (scheduled && !slot) throw new Error("invalid_call_slot");
+  const inserted = await db().from(RUNS).insert({ created_by: userId, progress, group_id: group, source: scheduled ? "scheduled" : "manual", schedule_slot: scheduled?.slot ?? null, call_date: scheduled?.date ?? callingDate(now), target_skus: slot?.skus ?? ["tham_bali_to", "tham_cuu_to"] }).select("*").single();
   if (inserted.error?.code === "23505") {
+    if (scheduled) {
+      const prior = await db().from(RUNS).select("*").eq("source", "scheduled").eq("call_date", scheduled.date).eq("schedule_slot", scheduled.slot).maybeSingle(); assertDb(prior.error);
+      if (prior.data) return callRunView(prior.data as Run);
+    }
     const current = await db().from(RUNS).select("*").in("status", ACTIVE).single(); assertDb(current.error);
     return callRunView(current.data as Run);
   }
@@ -103,6 +118,17 @@ export async function advanceCallRun(id: string, action: "step" | "send" | "canc
     assertDb(error); Object.assign(run, data);
   };
   try {
+    if (run.source === "scheduled" && action !== "cancel") {
+      const owner = await db().from("profiles").select("role,is_active").eq("id", run.created_by).maybeSingle(); assertDb(owner.error);
+      if (!owner.data?.is_active || owner.data.role !== "admin") throw new Error("schedule_owner_inactive");
+    }
+    if (run.source === "manual" && run.call_date < callingDate(new Date()) && ["scanning", "verifying", "ready"].includes(run.status) && action !== "cancel") {
+      const delivered = await db().from(MESSAGES).select("part", { count: "exact", head: true }).eq("run_id", id).in("status", ["sent", "sending", "uncertain"]); assertDb(delivered.error);
+      if (!delivered.count) {
+        await save({ status: "cancelled", error_code: "expired_calling_day" });
+        return await callRunView(run);
+      }
+    }
     if (action === "cancel") {
       const { count, error } = await db().from(MESSAGES).select("part", { count: "exact", head: true }).eq("run_id", id).in("status", ["sent", "sending", "uncertain"]);
       assertDb(error);
@@ -133,8 +159,8 @@ async function scanStep(run: Run, save: (patch: Partial<Run>) => Promise<void>) 
   if (run.status === "scanning") {
     if (p.pending.length && p.pendingShop) {
       const orders = p.pending.slice(0, 50);
-      const result = readCallLines(await reader().getOrderDetails(p.pendingShop, orders), p.pendingShop.shopId, orders);
-      for (const line of result.lines) lines.set(line.key, line);
+      const result = readCallLines(await reader().getOrderDetails(p.pendingShop, orders), p.pendingShop.shopId, orders, run.target_skus);
+      for (const line of result.lines) if (run.target_skus.includes(line.parentSku)) lines.set(line.key, line);
       p.pending = p.pending.slice(orders.length); p.apiCalls++;
     } else if (p.task < p.tasks.length) {
       const task = p.tasks[p.task]!;
@@ -157,17 +183,17 @@ async function scanStep(run: Run, save: (patch: Partial<Run>) => Promise<void>) 
   }
   if (p.verifyAt < p.verify.length) {
     const task = p.verify[p.verifyAt]!;
-    const result = readCallLines(await reader().getOrderDetails(task, task.orders), task.shopId, task.orders);
+    const result = readCallLines(await reader().getOrderDetails(task, task.orders), task.shopId, task.orders, run.target_skus);
     // Re-read every matching order before preparing a call; shipped/cancelled
     // orders discovered during scanning must not survive into the output.
     for (const [key, line] of lines) if (line.shopId === task.shopId && task.orders.includes(line.orderSn)) lines.delete(key);
-    for (const line of result.lines) lines.set(line.key, line);
+    for (const line of result.lines) if (run.target_skus.includes(line.parentSku)) lines.set(line.key, line);
     p.verifyAt++; p.apiCalls++;
     await save({ lines: [...lines.values()], progress: p, error_code: null }); return;
   }
   const sent = new Map<string, number>(), keys = [...lines.keys()];
   for (let i = 0; i < keys.length; i += 100) {
-    const result = await db().from("purchasing_shopee_call_ledger").select("line_key,quantity_sent").in("line_key", keys.slice(i, i + 100)); assertDb(result.error);
+    const result = await db().from("purchasing_shopee_call_daily_ledger").select("line_key,quantity_sent").eq("call_date", run.call_date).in("line_key", keys.slice(i, i + 100)); assertDb(result.error);
     for (const l of result.data ?? []) sent.set(l.line_key, l.quantity_sent);
   }
   const fresh = newCallLines([...lines.values()], sent);
@@ -188,7 +214,10 @@ async function scanStep(run: Run, save: (patch: Partial<Run>) => Promise<void>) 
   p.excluded = fresh.reduce((n, line, i) => n + (parsed[i] === null ? line.quantity : 0), 0);
   const body = formatCallReport(included);
   if (!body) { await save({ status: "empty", lines: [], progress: p, report_text: "Không có đơn/dòng hàng mới đủ điều kiện gọi hàng.", error_code: null }); return; }
-  const report = `📅 ${new Date().toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" })}\nNguồn: 5 shop · Chưa xử lý / Đã xử lý\nChỉ số lượng chưa gọi ở các bản đã gửi trước.\n\n${body}\n\nTổng: ${included.reduce((n, l) => n + l.quantity, 0)} sản phẩm · ${new Set(included.map((l) => `${l.shopId}:${l.orderSn}`)).size} đơn\nĐã loại Cừu 40×40 và 40×60: ${p.excluded} sản phẩm.\nMã bản gọi: ${run.id.slice(0, 8)} · Quét ${p.horizonDays} ngày gần nhất.`;
+  const scheduleLabel = run.schedule_slot ? CALL_SCHEDULE.find((s) => s.key === run.schedule_slot)!.time : "Thủ công";
+  const scopeLabel = run.schedule_slot === "0620" ? "Tổng hợp đầu ngày; các lượt sau chỉ gọi phần bổ sung." : "Chỉ số lượng chưa gọi trong ngày gọi hàng này.";
+  const cuuNote = run.target_skus.includes("tham_cuu_to") ? `Đã loại Cừu 40×40 và 40×60: ${p.excluded} sản phẩm.\n` : "";
+  const report = `📅 ${new Date().toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" })}\nLượt: ${scheduleLabel} · Ngày gọi: ${run.call_date}\nNguồn: 5 shop · Chưa xử lý / Đã xử lý\n${scopeLabel}\n\n${body}\n\nTổng: ${included.reduce((n, l) => n + l.quantity, 0)} sản phẩm · ${new Set(included.map((l) => `${l.shopId}:${l.orderSn}`)).size} đơn\n${cuuNote}Mã bản gọi: ${run.id.slice(0, 8)} · Quét ${p.horizonDays} ngày gần nhất.`;
   const parts = callMessageParts(report);
   // Only undelivered drafts may be replaced. The run is still verifying and
   // cannot be sent until all new parts have been written.

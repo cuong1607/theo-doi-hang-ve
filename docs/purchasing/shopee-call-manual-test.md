@@ -1,6 +1,6 @@
-# Gọi hàng Shopee → GMF: chạy thử text
+# Gọi hàng Shopee → GMF: text và lịch tự động
 
-Chưa cấu hình lịch 6:20 sáng. Chỉ quản trị viên có `purchasing:manage` được chạy,
+Đã bổ sung [lịch bốn lượt/ngày](shopee-call-schedule.md). Chỉ quản trị viên có `purchasing:manage` được chạy,
 đọc lịch sử, xem text hoặc gửi. Dùng `/apps/purchasing/shopee`, liên kết từ trang
 tạo đơn gọi hàng. Nút chính quét → tạo text → gửi GMF; nút xem trước không gửi.
 
@@ -9,16 +9,17 @@ tạo đơn gọi hàng. Nút chính quét → tạo text → gửi GMF; nút xe
 - Đúng 5 shop Shopee live đang connected; thiếu shop thì dừng thay vì gửi thiếu.
 - Parent SKU bằng chính xác `tham_bali_to` hoặc `tham_cuu_to`.
 - Chỉ READY_TO_SHIP và PROCESSED; không lấy UNPAID, RETRY_SHIP, SHIPPED, hủy…
-- Mỗi lần chỉ gọi số lượng chưa ghi nhận trong các bản đã gửi trước đó; đơn cùng
+- Mỗi lần chỉ gọi số lượng chưa ghi nhận trong các bản đã gửi cùng ngày gọi hàng; đơn cùng
   mã ở hai shop khác nhau không bị gộp nhầm. Số lượng tăng chỉ gọi phần tăng.
 - Bali nhóm/mẫu/kích thước theo logic cũ; Cừu lấy mẫu/kích thước từ phân loại,
   tiếp tục bỏ 40×40 và 40×60 theo yêu cầu. Số lượng bị loại được ghi rõ.
 - Gom số lượng của cùng mẫu/kích thước giữa các shop, giữ mã có số 0 đầu.
 - Không dùng GPT, không phát sinh phí OpenAI.
 
-Ledger ban đầu trống. Không tự biết các bản gọi thủ công/Excel trước tính năng
-này vì luồng cũ không lưu lịch sử gọi hàng. Lần đầu xem trước để đối chiếu;
-chống trùng chỉ áp dụng cho các bản đã gửi thành công qua luồng mới.
+Sổ chống trùng theo ngày bắt đầu lại lúc 06:20; sáng hôm sau tổng hợp lại các
+đơn vẫn đủ điều kiện. Không tự biết các bản gọi thủ công/Excel ngoài tính năng
+này vì luồng cũ không lưu lịch sử gọi hàng. Các lượt gửi thành công đã có được
+chuyển vào daily ledger, không xóa ledger/lịch sử cũ.
 
 ## Phạm vi và tiến độ
 
@@ -36,8 +37,8 @@ Không chỉnh đơn hoặc trạng thái trên Shopee.
 
 ## Chống trùng và gửi
 
-Migration 00088 chỉ thêm 3 bảng và RPC finalize. Không xóa/sửa dữ liệu đơn cũ.
-Không tạo cron. RLS bật, anon/authenticated không đọc/ghi trực tiếp các bảng này;
+Migration 00088 thêm bảng và RPC finalize; 00089 thêm daily ledger và lịch tự động.
+Không xóa dữ liệu đơn cũ. RLS bật, anon/authenticated không đọc/ghi trực tiếp các bảng này;
 API kiểm tra tài khoản active + quyền admin trước khi dùng service client.
 
 Chỉ một lượt đang hoạt động toàn hệ thống. Mỗi bước giữ lease 90 giây. Tin đã
@@ -67,4 +68,4 @@ ghi hai lần; chặn hai run active; kiểm tra quyền bảng/RPC.
 
 Trên production: mở trang, chọn xem trước hoặc chạy thử gửi; kiểm tra số đơn,
 tổng lượng và mẫu trong GMF. Chạy lại ngay sau khi gửi để kiểm tra không gọi lại
-các dòng đã ghi ledger. Chỉ bật lịch hằng ngày sau khi chủ hệ thống chốt bản thử.
+các dòng đã ghi ledger trong ngày. Lịch được bật theo yêu cầu chủ hệ thống sau khi bản thử gửi GMF và chống trùng được xác minh.

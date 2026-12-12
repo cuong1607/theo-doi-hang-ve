@@ -25,6 +25,12 @@ test("line identity is shop-specific, merges duplicate occurrences, and excludes
   assert.equal(a.quantity, 4); assert.notEqual(a.key, b.key);
   assert.equal(readCallLines(payload([order("PROCESSED", { item_list: [{ ...item, cancelled_qty: 2 }] })]), "s1", ["A"]).lines.length, 0);
 });
+test("Bali-only slots never select or validate excluded Cuu items", () => {
+  const raw = payload([order("PROCESSED", { item_list: [item, { ...item, item_sku: "tham_cuu_to", model_id: null, model_quantity_purchased: "invalid" }] })]);
+  const result = readCallLines(raw, "s", ["A"], ["tham_bali_to"]);
+  assert.equal(result.lines.length, 1);
+  assert.equal(result.lines[0]!.parentSku, "tham_bali_to");
+});
 test("Bali grouping keeps leading zeros, normalizes size, sums shops and does not use a model", () => {
   const a = parseCallPattern(line())!, b = parseCallPattern(line({ key: "s2:A:1:2", shopId: "s2", quantity: 1 }))!;
   assert.equal(a.pattern, "04"); assert.equal(a.size, "120cmx160cm");

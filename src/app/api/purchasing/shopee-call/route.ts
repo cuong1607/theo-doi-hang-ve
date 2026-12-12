@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { authorizePurchasingApi } from "@/lib/purchasing/server";
 import { advanceCallRun, createCallRun, recentCallRuns } from "@/lib/purchasing/shopee-call/server";
+import { callAutomationStatus } from "@/lib/purchasing/shopee-call/automation";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -13,7 +14,7 @@ const schema = z.discriminatedUnion("action", [
 export async function GET() {
   const gate = await authorizePurchasingApi("purchasing:manage");
   if (!gate.ok) return gate.response;
-  try { return NextResponse.json({ runs: await recentCallRuns() }, { headers }); }
+  try { const [runs, automation] = await Promise.all([recentCallRuns(), callAutomationStatus()]); return NextResponse.json({ runs, automation }, { headers }); }
   catch { return NextResponse.json({ error: "Không đọc được các bản gọi hàng." }, { status: 500, headers }); }
 }
 export async function POST(req: NextRequest) {

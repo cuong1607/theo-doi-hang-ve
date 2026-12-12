@@ -8,6 +8,7 @@ interface RunView {
   scannedTasks: number; totalTasks: number; verifyAt: number; verifyTotal: number;
   lines: number; quantity: number; excluded: number; apiCalls: number;
   createdAt: string; sentAt: string | null; busy?: boolean; stopped?: boolean;
+  callDate?: string; source?: string; scheduleSlot?: string | null;
   messages: Array<{ part: number; status: string; provider_message_id: string | null }>;
   issues?: Array<{ orderSn: string; sku: string; variation: string; reason: string }>;
 }
@@ -18,14 +19,16 @@ async function post(action: string, id?: string): Promise<RunView> {
   if (!res.ok) throw new Error(body.error ?? "Không thực hiện được thao tác.");
   return body.run;
 }
-export function ShopeeCallPanel({ initialRuns }: { initialRuns: RunView[] }) {
+interface AutomationView { enabled: boolean; enabled_from_date: string; last_tick_at: string | null; last_success_at: string | null; last_error: string | null }
+export function ShopeeCallPanel({ initialRuns, initialAutomation }: { initialRuns: RunView[]; initialAutomation: AutomationView }) {
   const [runs, setRuns] = useState<RunView[]>(initialRuns), [current, setCurrent] = useState<RunView | null>(initialRuns[0] ?? null);
   const [running, setRunning] = useState(false), [error, setError] = useState("");
+  const [automation, setAutomation] = useState(initialAutomation);
   const reload = async () => {
     const response = await fetch("/api/purchasing/shopee-call", { cache: "no-store" });
     const body = await response.json();
     if (!response.ok) throw new Error(body.error ?? "Không đọc được lịch sử.");
-    setRuns(body.runs); setCurrent(body.runs[0] ?? null);
+    setRuns(body.runs); setCurrent(body.runs[0] ?? null); setAutomation(body.automation);
   };
   async function drive(start?: RunView, sendWhenReady = true) {
     setRunning(true); setError("");
@@ -56,10 +59,18 @@ export function ShopeeCallPanel({ initialRuns }: { initialRuns: RunView[] }) {
     finally { setRunning(false); }
   }
   return <div className="space-y-5">
+    <Card><CardHeader><CardTitle>Lịch tự động · Giờ Việt Nam</CardTitle></CardHeader><CardContent className="space-y-2 text-sm">
+      <p>{automation.enabled ? `Đã bật từ ${automation.enabled_from_date.split("-").reverse().join("/")}. Chạy trên server, không cần mở trang.` : "Lịch chưa bật."}</p>
+      <p>06:20: toàn bộ Bali + Cừu đầu ngày. 11:30: Bali + Cừu chưa gọi. 14:00 và 14:45: chỉ Bali chưa gọi.</p>
+      <p>Sổ chống trùng bắt đầu ngày mới lúc 06:20. Đơn vẫn còn Chưa xử lý / Đã xử lý sẽ được tổng hợp lại vào sáng hôm sau. Bản nháp chưa gửi của ngày trước được giữ lịch sử và hết hiệu lực khi chạy ngày mới.</p>
+      <p>Lịch là giờ bắt đầu quét; gửi GMF sau khi đã quét và kiểm tra xong. Nếu không có hàng mới thì không gửi tin trống.</p>
+      {automation.last_tick_at && <p>Kiểm tra gần nhất: {new Date(automation.last_tick_at).toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" })}</p>}
+      {automation.last_error && <p className="text-destructive">Lịch cần kiểm tra: {automation.last_error}</p>}
+    </CardContent></Card>
     <Card><CardHeader><CardTitle>Chạy thử gọi hàng từ 5 shop Shopee</CardTitle></CardHeader><CardContent className="space-y-3 text-sm">
-      <p>Chỉ lấy SKU <code>tham_bali_to</code> và <code>tham_cuu_to</code>, trạng thái Chưa xử lý / Đã xử lý. Chỉ gọi số lượng chưa có trong các bản đã gửi GMF trước đó; bỏ Cừu 40×40 và 40×60 như mẫu cũ.</p>
+      <p>Chỉ lấy SKU <code>tham_bali_to</code> và <code>tham_cuu_to</code>, trạng thái Chưa xử lý / Đã xử lý. Chỉ gọi số lượng chưa có trong các bản đã gửi GMF cùng ngày gọi hàng; bỏ Cừu 40×40 và 40×60 như mẫu cũ.</p>
       <p>Chống trùng tính từ các bản gửi thành công qua tính năng này. Hệ thống chưa biết những đơn đã gọi thủ công trước đây; có thể chọn xem trước để đối chiếu lần đầu.</p>
-      <p>Đọc trực tiếp Shopee, chia lượt quét 90 ngày gần nhất. Không giới hạn riêng hôm nay. Không lưu thông tin khách hàng, không dùng GPT. Chưa bật lịch 6:20 sáng.</p>
+      <p>Đọc trực tiếp Shopee, chia lượt quét 90 ngày gần nhất. Không giới hạn riêng hôm nay. Không lưu thông tin khách hàng, không dùng GPT.</p>
       <p>Bấm chạy thử để quét, tạo text và gửi vào GMF. Có thể chọn chỉ xem trước. Nếu đóng trang khi đang quét, mở lại và bấm tiếp tục.</p>
       <div className="flex flex-wrap gap-2">
         <Button disabled={running || !!current && ["scanning", "verifying", "ready", "sending", "uncertain"].includes(current.status)} onClick={() => void drive()}>Chạy thử và gửi GMF</Button>
@@ -73,6 +84,7 @@ export function ShopeeCallPanel({ initialRuns }: { initialRuns: RunView[] }) {
     </CardContent></Card>
     {current && <Card><CardHeader><CardTitle>{names[current.status] ?? current.status}</CardTitle></CardHeader><CardContent className="space-y-3 text-sm">
       <p>Quét: {current.scannedTasks}/{current.totalTasks} · Kiểm tra lại: {current.verifyAt}/{current.verifyTotal} · API Shopee: {current.apiCalls}</p>
+      {current.callDate && <p>Ngày gọi: {current.callDate} · {current.source === "scheduled" ? `Lượt tự động ${current.scheduleSlot}` : "Lượt thủ công"}</p>}
       {current.report && <pre className="whitespace-pre-wrap break-words rounded-md border bg-muted/30 p-4 font-sans">{current.report}</pre>}
       {current.messages.length > 0 && <p>Tin nhắn: {current.messages.map((m) => `${m.part + 1}: ${m.status}`).join(" · ")}</p>}
       {current.status === "uncertain" && <p className="text-destructive">Có tin chưa rõ Zalo đã nhận hay chưa. Hệ thống đã dừng, không tự gửi lại và không cho tạo bản mới để tránh gọi trùng. Cần đối chiếu GMF trước khi xử lý tiếp.</p>}

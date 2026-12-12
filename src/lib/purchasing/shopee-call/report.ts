@@ -17,7 +17,7 @@ const GROUPS = ["BACAU", "NT", "NTNEW", "ARAP", "VINTAGE", "CARO", "BALI", "TRON
 const record = (v: unknown): Record<string, unknown> => v && typeof v === "object" ? v as Record<string, unknown> : {};
 
 /** Copies only permitted fields. Customer data never enters a run or ledger. */
-export function readCallLines(raw: unknown, shopId: string, expectedOrders: readonly string[]): { lines: CallLine[]; eligibleOrders: Set<string> } {
+export function readCallLines(raw: unknown, shopId: string, expectedOrders: readonly string[], targetSkus: readonly CallLine["parentSku"][] = CALL_SKUS): { lines: CallLine[]; eligibleOrders: Set<string> } {
   const clean = minimalOrderResponse(raw);
   if (clean.error) throw new Error("shopee_order_read_failed");
   const orders = record(clean.response).order_list;
@@ -35,6 +35,7 @@ export function readCallLines(raw: unknown, shopId: string, expectedOrders: read
     for (const value of order.item_list) {
       const item = record(value), parentSku = String(item.item_sku ?? "").trim();
       if (!CALL_SKUS.includes(parentSku as typeof CALL_SKUS[number])) continue;
+      if (!targetSkus.includes(parentSku as CallLine["parentSku"])) continue;
       const original = Number(item.model_quantity_purchased);
       const cancelled = Number(item.cancelled_qty ?? 0);
       if (!Number.isSafeInteger(cancelled) || cancelled < 0 || cancelled > original) throw new Error("shopee_invalid_quantity");
