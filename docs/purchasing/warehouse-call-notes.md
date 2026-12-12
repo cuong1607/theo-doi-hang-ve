@@ -56,3 +56,16 @@ kích thước, mã 07/7, kitchen, dấu %, mục chưa rõ, số lượng 0, kh
 đơn qua request Google, không trừ số gọi, tab lỗi/đổi định dạng và chỉ đọc Bali
 khi bản gọi không có Cừu. Cùng các test calling/schedule/GMF/privacy/report:
 34 tests đạt, TypeScript và ESLint đạt trước triển khai.
+
+## Xác minh production 12/12/2026
+
+Application commit `192f8c4` đã deploy READY. Workbook ID được cấu hình riêng
+trong môi trường production. Đã dùng nút đối chiếu kho trên bản gọi sent để
+đọc thật cả hai tab từ backend Vercel; UI hiển thị kết quả nhóm/mẫu/kích thước,
+thời điểm đọc và các ô nguồn cần kiểm tra. Không coi kết quả chạy parser local
+là bằng chứng backend đã đọc Google thành công; thao tác UI này đã xác nhận.
+
+Endpoint check_stock không đăng nhập trả 401. Sau kiểm tra, tin sent vẫn 2,
+daily ledger vẫn 110, số API Shopee của bản sent vẫn 84, report_text lịch sử
+không bị viết lại. Lịch bốn lượt/ngày vẫn enabled, bắt đầu 13/12. Các bản mới
+sẽ tự gắn ghi chú trước khi chia phần/gửi; không gửi lại bản cũ chỉ để thêm kho.
