@@ -10,6 +10,8 @@ import { getZaloWebhookConfig } from "@/lib/zalo/webhook-handler";
 import { getSoleGmfGroup, sendGmfText, verifySoleGmfGroup } from "@/lib/zalo/gmf";
 import { CALL_STATUSES, readCallLines, parseCallPattern, newCallLines, formatCallReport, callMessageParts, type CallLine } from "./report";
 import { CALL_SCHEDULE, callingDate, type CallSlotKey } from "./schedule";
+import { checkWarehouseStock } from "./warehouse-reader";
+import { warehouseNote, type WarehouseCheck } from "./warehouse";
 
 interface Shop { shopId: string; externalShopId: string }
 interface Task extends Shop { from: number; to: number; status: typeof CALL_STATUSES[number] }
@@ -20,6 +22,7 @@ interface Progress {
   verify: VerifyTask[]; verifyAt: number; apiCalls: number;
   horizonDays: number; snapshotAt: string; excluded?: number;
   preparedAt?: string;
+  warehouseCheck?: WarehouseCheck;
   issues?: Array<{ orderSn: string; sku: string; variation: string; reason: string }>;
 }
 interface Run {
@@ -55,6 +58,7 @@ export async function callRunView(run: Run) {
     excluded: run.progress.excluded ?? 0, horizonDays: run.progress.horizonDays,
     issues: run.progress.issues ?? [],
     callDate: run.call_date, source: run.source, scheduleSlot: run.schedule_slot, targetSkus: run.target_skus,
+    warehouseCheck: run.progress.warehouseCheck ?? null,
     messages: messages ?? [],
   };
 }
@@ -62,6 +66,14 @@ export async function recentCallRuns() {
   const { data, error } = await db().from(RUNS).select("*").order("created_at", { ascending: false }).limit(8);
   assertDb(error);
   return Promise.all((data as Run[] ?? []).map(callRunView));
+}
+/** Read-only recheck of a prepared/historical call; never changes messages or ledger. */
+export async function previewCallWarehouse(id: string) {
+  const result = await db().from(RUNS).select("status,lines").eq("id", id).single(); assertDb(result.error);
+  if (!result.data || !["ready", "sent"].includes(result.data.status)) throw new Error("call_not_prepared");
+  const lines = (result.data.lines as CallLine[]).map(parseCallPattern).filter((line) => line !== null);
+  const check = await checkWarehouseStock(lines, process.env.PURCHASING_WAREHOUSE_SPREADSHEET_ID);
+  return { check, note: warehouseNote(check) };
 }
 export async function createCallRun(userId: string, scheduled?: { date: string; slot: CallSlotKey }) {
   if (scheduled) {
@@ -217,7 +229,9 @@ async function scanStep(run: Run, save: (patch: Partial<Run>) => Promise<void>) 
   const scheduleLabel = run.schedule_slot ? CALL_SCHEDULE.find((s) => s.key === run.schedule_slot)!.time : "Thủ công";
   const scopeLabel = run.schedule_slot === "0620" ? "Tổng hợp đầu ngày; các lượt sau chỉ gọi phần bổ sung." : "Chỉ số lượng chưa gọi trong ngày gọi hàng này.";
   const cuuNote = run.target_skus.includes("tham_cuu_to") ? `Đã loại Cừu 40×40 và 40×60: ${p.excluded} sản phẩm.\n` : "";
-  const report = `📅 ${new Date().toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" })}\nLượt: ${scheduleLabel} · Ngày gọi: ${run.call_date}\nNguồn: 5 shop · Chưa xử lý / Đã xử lý\n${scopeLabel}\n\n${body}\n\nTổng: ${included.reduce((n, l) => n + l.quantity, 0)} sản phẩm · ${new Set(included.map((l) => `${l.shopId}:${l.orderSn}`)).size} đơn\n${cuuNote}Mã bản gọi: ${run.id.slice(0, 8)} · Quét ${p.horizonDays} ngày gần nhất.`;
+  const callText = `📅 ${new Date().toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" })}\nLượt: ${scheduleLabel} · Ngày gọi: ${run.call_date}\nNguồn: 5 shop · Chưa xử lý / Đã xử lý\n${scopeLabel}\n\n${body}\n\nTổng: ${included.reduce((n, l) => n + l.quantity, 0)} sản phẩm · ${new Set(included.map((l) => `${l.shopId}:${l.orderSn}`)).size} đơn\n${cuuNote}Mã bản gọi: ${run.id.slice(0, 8)} · Quét ${p.horizonDays} ngày gần nhất.`;
+  p.warehouseCheck = await checkWarehouseStock(included, process.env.PURCHASING_WAREHOUSE_SPREADSHEET_ID);
+  const report = `${callText}\n\n━━━━━━━━━━━━━━\n\n${warehouseNote(p.warehouseCheck)}`;
   const parts = callMessageParts(report);
   // Only undelivered drafts may be replaced. The run is still verifying and
   // cannot be sent until all new parts have been written.

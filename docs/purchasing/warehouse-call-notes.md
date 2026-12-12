@@ -1,0 +1,58 @@
+# Ghi chú hàng có sẵn tại kho trong bản gọi hàng
+
+Cuối text Bali/Cừu gửi GMF có thêm mục “MẪU CÓ SẴN TẠI KHO”, gồm nhóm, mẫu
+và kích thước khớp với chính những dòng đang gọi. Đây chỉ là ghi chú: không
+trừ số lượng gọi, không ghi giảm/giữ hàng, không sửa Google Sheets và không
+khẳng định kho đủ số lượng để đáp ứng toàn bộ đơn.
+
+## Nguồn đọc
+
+ID workbook do chủ hệ thống cung cấp được cấu hình server-side trong
+`PURCHASING_WAREHOUSE_SPREADSHEET_ID`, không commit ID/link truy cập vào Git.
+Không thay đổi quyền chia sẻ. Runtime đọc CSV của đúng hai tab:
+
+| SKU | Tab | gid | Cấu trúc |
+| --- | --- | --- | --- |
+| tham_bali_to | Thảm bali | 0 | Cột A là nhóm; hàng 1 là kích thước; ô là danh sách mẫu |
+| tham_cuu_to | tham_cuu_chan_giuong | 346944925 | Hàng 1 là kích thước; các ô dưới là mẫu; Bếp = Bếp Cừu |
+
+Chỉ tải tab tương ứng với SKU có trong bản gọi, không gửi mã đơn/tên mẫu hay
+thông tin shop vào URL Google. Không gửi cookie hoặc khóa ứng dụng tới Google.
+Không gửi link truy cập toàn workbook vào GMF; tin ghi tên tab nguồn và thời
+điểm đọc. Đường đọc hiện tại là CSV không yêu cầu đăng nhập; nếu quyền/định
+dạng nguồn đổi thì báo chưa đọc được thay vì kết luận không có hàng.
+
+Mỗi lần tạo bản mới, kể cả lịch tự động, đọc nguồn mới với no-store. Timeout
+8 giây/tab, đọc song song, giới hạn 2 MiB/tab; không lưu toàn workbook vào DB.
+Chỉ lưu kết quả khớp, tọa độ ô, trạng thái nguồn và thời điểm đọc trong metadata
+run. Không có migration mới và không đổi lịch bốn lượt/ngày.
+
+## Quy tắc khớp
+
+- Đúng loại Bali/Cừu, nhóm, tên mẫu và kích thước; không so gần đúng hoặc bỏ nhóm.
+- Chuẩn hóa đơn vị m/cm theo bộ chuẩn hóa kích thước hiện có.
+- Không phân biệt hoa thường, khoảng trắng, gạch dưới/gạch nối; mã số nhận diện
+  được 07/7, nhưng ký hiệu phần trăm vẫn có nghĩa (LC_1% khác LC_100%).
+- Hậu tố số lượng `(n)`/`x n` chỉ dùng để đọc tên; `(0)` không xác nhận có sẵn.
+  Không suy ra đủ số lượng khi ô không ghi số hoặc khi bản gọi nhiều hơn số tồn.
+- Cùng mẫu xuất hiện ở nhiều đơn chỉ liệt kê một lần ở phần kho.
+- Không dùng ô lỗi, chuỗi 404, link hoặc mã viết bằng dấu chấm chưa rõ như
+  `3.8`, `16 (4). 17 (2)` để khẳng định có sẵn. Vẫn nhận diện phần rõ trong ô
+  nếu được tách bằng dấu phẩy/chấm phẩy/xuống dòng. Tin ghi tọa độ ô cần kiểm tra.
+- Tab Cừu không có cột nhóm con; hiển thị nhóm CỪU, không tự gán nhóm Bali.
+
+Lỗi đọc một tab không ngăn đối chiếu tab còn lại. Bản gọi vẫn gửi, kèm cảnh báo
+“chưa đối chiếu được”; không dùng cache cũ hoặc báo tồn bằng 0. Nếu đọc tốt mà
+không khớp, chỉ ghi “chưa tìm thấy mục trùng” trong danh sách kho.
+
+## Xem lại và kiểm chứng
+
+Nút “Đối chiếu kho bản đang xem” cho active admin kiểm tra bản ready/sent theo
+file hiện tại. Chỉ hiển thị kết quả mới, không sửa bản đã gửi, không thêm tin
+GMF, không đổi ledger và không đọc lại Shopee.
+
+Tests `warehouse.test.ts`: CSV quoted commas/newlines, hai cấu trúc tab, nhóm/
+kích thước, mã 07/7, kitchen, dấu %, mục chưa rõ, số lượng 0, không gửi dữ liệu
+đơn qua request Google, không trừ số gọi, tab lỗi/đổi định dạng và chỉ đọc Bali
+khi bản gọi không có Cừu. Cùng các test calling/schedule/GMF/privacy/report:
+34 tests đạt, TypeScript và ESLint đạt trước triển khai.

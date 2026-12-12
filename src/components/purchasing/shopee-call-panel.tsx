@@ -24,6 +24,7 @@ export function ShopeeCallPanel({ initialRuns, initialAutomation }: { initialRun
   const [runs, setRuns] = useState<RunView[]>(initialRuns), [current, setCurrent] = useState<RunView | null>(initialRuns[0] ?? null);
   const [running, setRunning] = useState(false), [error, setError] = useState("");
   const [automation, setAutomation] = useState(initialAutomation);
+  const [stockPreview, setStockPreview] = useState<{ id: string; note: string } | null>(null);
   const reload = async () => {
     const response = await fetch("/api/purchasing/shopee-call", { cache: "no-store" });
     const body = await response.json();
@@ -58,6 +59,17 @@ export function ShopeeCallPanel({ initialRuns, initialAutomation }: { initialRun
     } catch (e) { setError(e instanceof Error ? e.message : "Không gửi được."); }
     finally { setRunning(false); }
   }
+  async function checkStock() {
+    if (!current) return;
+    setRunning(true); setError("");
+    try {
+      const response = await fetch("/api/purchasing/shopee-call", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "check_stock", id: current.id }) });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error ?? "Không đối chiếu được kho.");
+      setStockPreview({ id: current.id, note: result.warehouse.note });
+    } catch (e) { setError(e instanceof Error ? e.message : "Không đối chiếu được kho."); }
+    finally { setRunning(false); }
+  }
   return <div className="space-y-5">
     <Card><CardHeader><CardTitle>Lịch tự động · Giờ Việt Nam</CardTitle></CardHeader><CardContent className="space-y-2 text-sm">
       <p>{automation.enabled ? `Đã bật từ ${automation.enabled_from_date.split("-").reverse().join("/")}. Chạy trên server, không cần mở trang.` : "Lịch chưa bật."}</p>
@@ -71,6 +83,7 @@ export function ShopeeCallPanel({ initialRuns, initialAutomation }: { initialRun
       <p>Chỉ lấy SKU <code>tham_bali_to</code> và <code>tham_cuu_to</code>, trạng thái Chưa xử lý / Đã xử lý. Chỉ gọi số lượng chưa có trong các bản đã gửi GMF cùng ngày gọi hàng; bỏ Cừu 40×40 và 40×60 như mẫu cũ.</p>
       <p>Chống trùng tính từ các bản gửi thành công qua tính năng này. Hệ thống chưa biết những đơn đã gọi thủ công trước đây; có thể chọn xem trước để đối chiếu lần đầu.</p>
       <p>Đọc trực tiếp Shopee, chia lượt quét 90 ngày gần nhất. Không giới hạn riêng hôm nay. Không lưu thông tin khách hàng, không dùng GPT.</p>
+      <p>Cuối text có phần đối chiếu kho Bali/Cừu từ Google Sheets theo đúng nhóm, mẫu và kích thước. Chỉ ghi chú có sẵn; chưa tự trừ số lượng gọi hoặc giữ hàng trong kho.</p>
       <p>Bấm chạy thử để quét, tạo text và gửi vào GMF. Có thể chọn chỉ xem trước. Nếu đóng trang khi đang quét, mở lại và bấm tiếp tục.</p>
       <div className="flex flex-wrap gap-2">
         <Button disabled={running || !!current && ["scanning", "verifying", "ready", "sending", "uncertain"].includes(current.status)} onClick={() => void drive()}>Chạy thử và gửi GMF</Button>
@@ -78,6 +91,7 @@ export function ShopeeCallPanel({ initialRuns, initialAutomation }: { initialRun
         {current && ["scanning", "verifying"].includes(current.status) && <Button disabled={running} onClick={() => void drive(current)}>Tiếp tục quét</Button>}
         {current && ["ready", "sending"].includes(current.status) && <Button disabled={running} onClick={() => void send()}>{current.status === "ready" ? "Gửi bản này vào GMF" : "Tiếp tục gửi các tin còn lại"}</Button>}
         <Button variant="outline" disabled={running} onClick={() => void reload().catch((e) => setError(e.message))}>Tải lại trạng thái</Button>
+        {current && ["ready", "sent"].includes(current.status) && <Button variant="outline" disabled={running} onClick={() => void checkStock()}>Đối chiếu kho bản đang xem</Button>}
         {current && ["scanning", "verifying", "ready"].includes(current.status) && <Button variant="outline" disabled={running} onClick={() => { setRunning(true); void post("cancel", current.id).then(() => reload()).catch((e) => setError(e.message)).finally(() => setRunning(false)); }}>Hủy lượt chưa gửi</Button>}
       </div>
       {error && <p role="alert" className="text-destructive">{error}</p>}
@@ -86,6 +100,7 @@ export function ShopeeCallPanel({ initialRuns, initialAutomation }: { initialRun
       <p>Quét: {current.scannedTasks}/{current.totalTasks} · Kiểm tra lại: {current.verifyAt}/{current.verifyTotal} · API Shopee: {current.apiCalls}</p>
       {current.callDate && <p>Ngày gọi: {current.callDate} · {current.source === "scheduled" ? `Lượt tự động ${current.scheduleSlot}` : "Lượt thủ công"}</p>}
       {current.report && <pre className="whitespace-pre-wrap break-words rounded-md border bg-muted/30 p-4 font-sans">{current.report}</pre>}
+      {stockPreview?.id === current.id && <div><p className="mb-2 font-medium">Kết quả kho mới nhất · Chỉ xem, không gửi thêm GMF</p><pre className="whitespace-pre-wrap break-words rounded-md border bg-muted/30 p-4 font-sans">{stockPreview.note}</pre></div>}
       {current.messages.length > 0 && <p>Tin nhắn: {current.messages.map((m) => `${m.part + 1}: ${m.status}`).join(" · ")}</p>}
       {current.status === "uncertain" && <p className="text-destructive">Có tin chưa rõ Zalo đã nhận hay chưa. Hệ thống đã dừng, không tự gửi lại và không cho tạo bản mới để tránh gọi trùng. Cần đối chiếu GMF trước khi xử lý tiếp.</p>}
       {current.error && <p className="text-destructive">Mã kiểm tra: {current.error}</p>}

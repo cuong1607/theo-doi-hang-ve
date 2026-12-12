@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { authorizePurchasingApi } from "@/lib/purchasing/server";
-import { advanceCallRun, createCallRun, recentCallRuns } from "@/lib/purchasing/shopee-call/server";
+import { advanceCallRun, createCallRun, recentCallRuns, previewCallWarehouse } from "@/lib/purchasing/shopee-call/server";
 import { callAutomationStatus } from "@/lib/purchasing/shopee-call/automation";
 
 export const dynamic = "force-dynamic";
@@ -9,6 +9,7 @@ export const maxDuration = 60;
 const headers = { "Cache-Control": "private, no-store" };
 const schema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("create") }).strict(),
+  z.object({ action: z.literal("check_stock"), id: z.string().uuid() }).strict(),
   z.object({ action: z.enum(["step", "send", "cancel"]), id: z.string().uuid() }).strict(),
 ]);
 export async function GET() {
@@ -28,6 +29,7 @@ export async function POST(req: NextRequest) {
   try { body = schema.parse(JSON.parse(raw)); }
   catch { return NextResponse.json({ error: "Yêu cầu không hợp lệ." }, { status: 400, headers }); }
   try {
+    if (body.action === "check_stock") return NextResponse.json({ warehouse: await previewCallWarehouse(body.id) }, { headers });
     const run = body.action === "create" ? await createCallRun(gate.auth.user.id) : await advanceCallRun(body.id, body.action);
     return NextResponse.json({ run }, { headers });
   } catch (error) {
