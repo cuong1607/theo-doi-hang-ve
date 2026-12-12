@@ -280,7 +280,9 @@ export async function processAcceptedMessage(deps: ConversationDeps, accepted: A
       const history = (turns ?? []).filter((t) => t.role === "user").slice(-4).map((t) => t.text.slice(0, 500));
       parts = await deps.oaAssistant({ history, zaloUserId: message.externalUserId, question: message.text, groupId: message.groupId });
       if (!parts.length) throw new Error("empty_assistant_response");
-    } catch {
+    } catch (error) {
+      const code = error instanceof Error && /^gmf_[a-z_]+(?:_-?\d{1,6})?$/.test(error.message) ? error.message : "assistant_unavailable";
+      console.warn(JSON.stringify({ source: "conversation", event: "oa_assistant_failed", code }));
       parts = ["Mình chưa lấy được dữ liệu lúc này. Bạn thử lại sau nhé."];
       outcome = "system_assistant_failed";
     }

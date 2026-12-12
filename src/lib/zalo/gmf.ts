@@ -8,7 +8,11 @@ export async function soleGmfAudience(accessToken: string, groupId: string, oaId
   const read = async (path: string) => {
     const r = await zaloFetch(`https://openapi.zalo.me/v3.0/oa/group/${path}`, { headers: { access_token: accessToken } }, fetchImpl);
     const body = await r.json();
-    if (!r.ok || body?.error !== 0 || !body.data) throw new Error("gmf_read_failed");
+    if (!r.ok || body?.error !== 0 || !body.data) {
+      const stage = path.startsWith("getgroupsofoa") ? "groups" : "members";
+      const code = Number.isInteger(body?.error) ? body.error : r.status;
+      throw new Error(`gmf_${stage}_read_failed_${code}`);
+    }
     return body.data;
   };
   const list = await read("getgroupsofoa?offset=0&count=2");
