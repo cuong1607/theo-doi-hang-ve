@@ -6,7 +6,7 @@
 //                                      provider call anywhere in this engine.
 //   ZALO_PERSONAL_AI_ENABLED           Ask AI / summaries in the Zalo Personal
 //                                      dashboard (default OFF; needs AI_ENABLED)
-//   AI_PROVIDER                        gemini (default) | fake — fake = deterministic,
+//   AI_PROVIDER                        gemini (default) | openai | fake — fake = deterministic,
 //                                      local demo / tests only, refused when NODE_ENV=production
 //   GEMINI_API_KEY                     server only — never NEXT_PUBLIC_*, never logged
 //   GEMINI_MODEL                       REQUIRED (no default: models / quotas change)
@@ -56,13 +56,14 @@ export interface AiLimits {
 export interface AiConfig {
   enabled: boolean;
   zaloPersonalEnabled: boolean;
-  provider: "gemini" | "fake";
+  provider: "gemini" | "openai" | "fake";
   apiKeyConfigured: boolean;
   /** null = not configured (calls refused with config_missing) */
   model: string | null;
   modelValid: boolean;
   /** localhost mock endpoint for tests; null in any real deployment */
   geminiBaseUrl: string | null;
+  openaiBaseUrl?: string | null;
   tier: GeminiTier;
   dataSharing: DataSharingPolicy;
   freeTierDataApproved: boolean;
@@ -75,17 +76,20 @@ export const GEMINI_MODEL_PATTERN = /^gemini-[a-z0-9][a-z0-9.-]{1,62}$/;
 
 export function getAiConfig(env: Env = process.env): AiConfig {
   const enabled = on(env.AI_ENABLED);
-  const model = env.GEMINI_MODEL?.trim() || null;
+  const selected = env.AI_PROVIDER?.trim().toLowerCase();
+  const provider = selected === "openai" ? "openai" : selected === "fake" && env.NODE_ENV !== "production" ? "fake" : "gemini";
+  const model = provider === "openai" ? env.OPENAI_MODEL?.trim() || "gpt-6-luna" : env.GEMINI_MODEL?.trim() || null;
   const policy = env.AI_DATA_SHARING_POLICY?.trim().toLowerCase();
   return {
     enabled,
     zaloPersonalEnabled: enabled && on(env.ZALO_PERSONAL_AI_ENABLED),
-    provider: env.AI_PROVIDER?.trim().toLowerCase() === "fake" && env.NODE_ENV !== "production" ? "fake" : "gemini",
-    apiKeyConfigured: Boolean(env.GEMINI_API_KEY?.trim()),
+    provider,
+    apiKeyConfigured: Boolean((provider === "openai" ? env.OPENAI_API_KEY : env.GEMINI_API_KEY)?.trim()),
     model,
-    modelValid: model !== null && GEMINI_MODEL_PATTERN.test(model),
+    modelValid: model !== null && (provider === "openai" ? /^gpt-[a-z0-9][a-z0-9.-]{1,62}$/.test(model) : GEMINI_MODEL_PATTERN.test(model)),
     geminiBaseUrl: localOnly(env.GEMINI_BASE_URL),
-    tier: env.GEMINI_TIER?.trim().toLowerCase() === "paid" ? "paid" : "free",
+    openaiBaseUrl: localOnly(env.OPENAI_BASE_URL),
+    tier: provider === "openai" || env.GEMINI_TIER?.trim().toLowerCase() === "paid" ? "paid" : "free",
     dataSharing: policy === "redacted" || policy === "full" ? policy : "none",
     freeTierDataApproved: on(env.AI_FREE_TIER_DATA_APPROVED),
     limits: {

@@ -29,7 +29,7 @@ export type SharingDecision = { allowed: true; redact: boolean } | { allowed: fa
 export function sharingDecision(c: AiConfig): SharingDecision {
   if (c.provider === "fake") return { allowed: true, redact: false };
   if (c.dataSharing === "none") return { allowed: false, reason: "policy_none" };
-  if (c.tier === "free" && !c.freeTierDataApproved) return { allowed: false, reason: "free_tier_not_approved" };
+  if (c.provider === "gemini" && c.tier === "free" && !c.freeTierDataApproved) return { allowed: false, reason: "free_tier_not_approved" };
   return { allowed: true, redact: c.dataSharing === "redacted" };
 }
 

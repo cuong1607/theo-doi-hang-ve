@@ -356,7 +356,7 @@ describe("CentralAIAssistant", () => {
     const { d } = deps();
     const r = await ask(d, "Hiện còn nợ nhà cung cấp bao nhiêu?", actor(ADMIN, "admin"), "group");
     assert.equal(r.status, "denied");
-    assert.match(r.answer, /nhiều người/);
+    assert.match(r.answer, /quyền chung/);
     assert.ok(!runs.includes("get_supplier_payables"));
     const k = await ask(d, "ROAS là gì?", actor(ADMIN, "admin"), "group");
     assert.equal(k.status, "answered");
@@ -521,4 +521,43 @@ describe("channel adapters + identity", () => {
     assert.equal(fail("denied", "no").outcome, "denied");
     assert.equal(done({ data: {}, lines: [], source: src("x"), rowCount: 0, scope: {}, empty: true }).outcome, "empty");
   });
+});
+
+
+it("OpenAI pipeline uses Luna for plan and synthesis, audits provider and bounds prior questions", async () => {
+  const { OpenAiProvider } = await import("../ai-assistant/openai-provider.ts");
+  const { d, store } = deps({ ai: getAiConfig({ AI_PROVIDER: "openai", OPENAI_API_KEY: "test-key", AI_ENABLED: "true", AI_DATA_SHARING_POLICY: "full" }) });
+  const requests: Array<Record<string, unknown>> = [];
+  d.provider = () => new OpenAiProvider({ apiKey: "test-key", fetchImpl: async (_url, init) => {
+    const body = JSON.parse(String(init?.body)); requests.push(body);
+    const out = String(body.instructions).includes("bộ định tuyến") ? { action: "call_tools", calls: [{ tool: "get_supplier_payables", argsJson: "{}" }], message: "" } : { status: "answered", answer: "Tổng 12.542.300 ₫.", points: [{ text: "Còn nợ 12.542.300 ₫", sourceIds: ["T1"] }], caveats: [] };
+    return Response.json({ status: "completed", output: [{ type: "message", content: [{ type: "output_text", text: JSON.stringify(out) }] }], usage: { input_tokens: 200, output_tokens: 100 } });
+  } });
+  const r = await askSystemAssistant(d, { identity: { status: "resolved", actor: actor(ADMIN, "admin") }, channel: { ...ctx("private", "zalo_oa"), recentQuestions: ["Công nợ NCC Tuấn Hậu"] }, question: "Phân tích thêm giúp tôi" });
+  assert.equal(r.status, "answered"); assert.equal(r.meta.planner, "openai"); assert.equal(r.meta.synthesis, "openai"); assert.equal(r.meta.model, "gpt-6-luna");
+  assert.equal(requests.length, 2); assert.ok(JSON.stringify(requests[0]).includes("Tuấn Hậu"));
+  assert.equal(store.requests.at(-1)!.planner, "openai"); assert.equal(store.requests.at(-1)!.synthesis, "openai");
+});
+
+it("approved GMF tools receive only shared shop IDs; a denied group never executes the tool", async () => {
+  let executions = 0;
+  const tool = fakeTool("get_shopee_revenue", { module: "shopee", requiredPermissions: ["app:shopee"], run: async (_args, context) => {
+    executions++; assert.deepEqual(context.allowedShopIds, ["shared-shop"]);
+    return done({ data: { total: 1000 }, lines: ["Doanh số 1.000 ₫"], source: src("sales"), rowCount: 1, scope: {} });
+  } });
+  const { d } = deps({ reg: new SystemToolRegistry().register(tool) });
+  const channel = { ...ctx("group", "zalo_oa"), sharedToolNames: ["get_shopee_revenue"], sharedShopIds: ["shared-shop"] };
+  const identity = { status: "resolved" as const, actor: actor(ADMIN, "admin") };
+  assert.equal((await askSystemAssistant(d, { identity, channel, question: "Doanh thu Shopee thế nào?" })).status, "answered");
+  assert.equal(executions, 1);
+  assert.equal((await askSystemAssistant(d, { identity, channel: { ...channel, sharedToolNames: [] }, question: "Doanh thu Shopee thế nào?" })).status, "denied");
+  assert.equal(executions, 1);
+});
+
+it("routine OpenAI debt reports retain invoice dates and use only the planning call", async () => {
+  const tool = fakeTool("get_supplier_payables", {}, () => done({ data: {}, lines: ["Tổng còn nợ: 1.000 ₫", "HĐ 00000458 · Ngày 08/12/2026\nCòn nợ: 1.000 ₫"], source: src("debt"), rowCount: 1, scope: {} }));
+  const { d, provider } = deps({ ai: getAiConfig({ AI_PROVIDER: "openai", OPENAI_API_KEY: "k", AI_ENABLED: "true", AI_DATA_SHARING_POLICY: "full" }), reg: new SystemToolRegistry().register(tool), script: () => ({ action: "call_tools", calls: [{ tool: "get_supplier_payables", argsJson: "{}" }], message: "" }) });
+  const r = await ask(d, "Công nợ NCC");
+  assert.equal(r.meta.planner, "openai"); assert.equal(r.meta.synthesis, "formatter");
+  assert.match(r.points[0]!.text, /00000458 · Ngày 08\/12\/2026/); assert.equal(provider.calls.length, 1);
 });

@@ -12,6 +12,7 @@ import { parseZaloWebhookEvent, verifyZaloWebhookSignature } from "./webhook.ts"
 
 export interface ZaloWebhookConfig {
   enabled: boolean;
+  gmfEnabled?: boolean;
   appId: string | undefined;
   oaSecretKey: string | undefined;
   oaId: string | undefined;
@@ -20,6 +21,7 @@ export interface ZaloWebhookConfig {
 export function getZaloWebhookConfig(env: Record<string, string | undefined> = process.env): ZaloWebhookConfig {
   return {
     enabled: ["true", "1", "on", "yes"].includes((env.ZALO_CONVERSATION_ENABLED ?? "").trim().toLowerCase()),
+    gmfEnabled: ["true", "1", "on", "yes"].includes((env.ZALO_OA_GMF_ENABLED ?? "").toLowerCase()),
     appId: env.ZALO_APP_ID?.trim() || undefined,
     oaSecretKey: env.ZALO_OA_SECRET_KEY?.trim() || undefined,
     oaId: env.ZALO_OA_ID?.trim() || undefined,
@@ -69,9 +71,10 @@ export async function handleZaloWebhookRequest(
   console.info(JSON.stringify({ source: "zalo-webhook", event: "signature_ok", skewSec: Math.round(verified.skewMs / 1000), timestampDigits: verified.timestampDigits }));
   const event = parseZaloWebhookEvent(input.rawBody);
   if (event.kind !== "text") return { status: 200, body: { ok: true, ignored: "unsupported_event" } };
+  if (event.groupId && (!config.gmfEnabled || !config.oaId || (!event.text.includes(`[@${config.oaId}]`) && !/^\/ai\s+/i.test(event.text)))) return { status: 200, body: { ok: true, ignored: "unsupported_event" } };
   if (config.oaId && event.recipientId && event.recipientId !== config.oaId) return { status: 200, body: { ok: true, ignored: "other_oa" } };
   if (!deps.limiter.allow(event.senderId, input.now.getTime())) return { status: 200, body: { ok: true, ignored: "rate_limited" } };
-  const accepted = await deps.accept({ channel: "zalo", externalUserId: event.senderId, providerMessageId: event.messageId, text: event.text, receivedAt: input.now });
+  const accepted = await deps.accept({ channel: "zalo", externalUserId: event.senderId, providerMessageId: event.messageId, ...(event.groupId ? { groupId: event.groupId } : {}), text: event.groupId ? event.text.replace(`[@${config.oaId}]`, "").replace(/^\/ai\s+/i, "").trim() : event.text, receivedAt: input.now });
   if (!accepted) return { status: 200, body: { ok: true, ignored: "duplicate" } };
   return { status: 200, body: { ok: true, accepted: true }, accepted };
 }

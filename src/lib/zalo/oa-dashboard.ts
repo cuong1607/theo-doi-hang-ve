@@ -11,9 +11,9 @@ export async function ownOaConversations(userId: string) {
   if (!links.data?.length) return [];
   const { data, error } = await db.from("ai_conversations")
     .select("id, external_user_id").eq("channel", "zalo").eq("internal_user_id", userId)
-    .in("external_user_id", links.data.map((l) => l.zalo_user_id)).limit(50);
+    .or(links.data.flatMap((l) => [`external_user_id.eq.${l.zalo_user_id}`, `external_user_id.like.gmf:*:${l.zalo_user_id}`]).join(",")).limit(50);
   if (error) throw new Error("Không tải được hội thoại OA của bạn.");
-  return (data ?? []).map((r) => ({ id: String(r.id), linkedAt: String(links.data!.find((l) => l.zalo_user_id === r.external_user_id)!.linked_at) }));
+  return (data ?? []).map((r) => ({ id: String(r.id), linkedAt: String(links.data!.find((l) => l.zalo_user_id === String(r.external_user_id).split(":").at(-1))!.linked_at) }));
 }
 
 export async function ownOaHistory(userId: string) {

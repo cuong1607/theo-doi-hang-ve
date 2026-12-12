@@ -48,7 +48,8 @@ async function shopScope(ctx: ToolContext, phrase: string | undefined): Promise<
     .map((g) => g.shops)
     .filter((s) => s && s.channel === "shopee" && s.is_active)
     .map((s) => ({ id: s.id, name: s.shop_name }));
-  let shops = granted;
+  const permitted = ctx.allowedShopIds ? granted.filter((s) => ctx.allowedShopIds!.includes(s.id)) : granted;
+  let shops = permitted;
   if (phrase) {
     // detect the shop among ALL Shopee shops, so "not granted" is told apart from "doesn't exist"
     const { data: all, error: allError } = await ctx.db.from("shops").select("id, shop_name").eq("channel", "shopee").eq("is_active", true).range(0, 199);
@@ -56,11 +57,11 @@ async function shopScope(ctx: ToolContext, phrase: string | undefined): Promise<
     const found = matchByName(phrase, ((all ?? []) as Array<{ id: string; shop_name: string }>).map((s) => ({ id: s.id, name: s.shop_name, code: null })));
     if (found.kind === "none") return { ok: false, result: fail("not_found", `Không tìm thấy shop Shopee “${phrase}”.`, { shop_lookup: 0 }) };
     if (found.kind === "many") {
-      const mine = found.values.filter((v) => granted.some((g) => g.id === v.id));
+      const mine = found.values.filter((v) => permitted.some((g) => g.id === v.id));
       if (mine.length !== 1) return { ok: false, result: fail("ambiguous", `Có nhiều shop khớp “${phrase}”: ${mine.map((m) => m.name).join("; ") || "(không shop nào bạn được xem)"}. Bạn nêu rõ tên shop nhé.`, { shop_lookup: found.values.length }) };
       shops = mine;
     } else {
-      if (!granted.some((g) => g.id === found.value.id)) return { ok: false, result: fail("denied", "Bạn không có quyền xem shop này.", { shop_denied: true }) };
+      if (!permitted.some((g) => g.id === found.value.id)) return { ok: false, result: fail("denied", "Bạn không có quyền xem shop này.", { shop_denied: true }) };
       shops = [{ id: found.value.id, name: found.value.name }];
     }
   }

@@ -32,11 +32,11 @@ export function canUseAssistant(actor: InternalActor | null): AccessDecision {
   return { allowed: true };
 }
 
-export function toolAccess(tool: Pick<SystemToolDefinition<unknown>, "requiredPermissions" | "sensitivity">, actor: InternalActor | null, audience: Audience): AccessDecision {
+export function toolAccess(tool: Pick<SystemToolDefinition<unknown>, "requiredPermissions" | "sensitivity"> & { name?: string }, actor: InternalActor | null, audience: Audience, sharedToolNames?: readonly string[]): AccessDecision {
   const base = canUseAssistant(actor);
   if (!base.allowed) return base;
   if (!tool.requiredPermissions.every((p) => hasPermission(actor!.role, p))) return { allowed: false, reason: "missing_permission" };
-  if (!AUDIENCE_ALLOWS[audience].includes(tool.sensitivity)) return { allowed: false, reason: "audience" };
+  if (!AUDIENCE_ALLOWS[audience].includes(tool.sensitivity) && !(audience === "group" && tool.name && sharedToolNames?.includes(tool.name))) return { allowed: false, reason: "audience" };
   return { allowed: true };
 }
 
@@ -44,5 +44,5 @@ export const DENY_TEXT: Record<DenyReason, string> = {
   inactive: "Tài khoản không còn hoạt động hoặc chưa được xác minh, nên trợ lý không thể truy cập dữ liệu.",
   no_assistant_permission: "Tài khoản của bạn chưa được cấp quyền dùng Trợ lý hệ thống.",
   missing_permission: "Bạn không có quyền xem loại dữ liệu này.",
-  audience: "Đây là cuộc trò chuyện nhiều người nên trợ lý không công khai số liệu nội bộ ở đây. Bạn hãy hỏi riêng (chat 1-1 hoặc trên web).",
+  audience: "Nhóm này chưa có đủ quyền chung để xem báo cáo đó. Mỗi thành viên cần liên kết tài khoản và có quyền phù hợp; bạn có thể nhắn riêng cho OA để xem theo quyền của mình.",
 };

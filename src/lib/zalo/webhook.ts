@@ -73,7 +73,7 @@ export function verifyZaloWebhookSignature(input: {
 }
 
 export type ZaloWebhookEvent =
-  | { kind: "text"; eventName: "user_send_text"; senderId: string; recipientId: string; messageId: string; text: string; timestamp: string }
+  | { kind: "text"; eventName: "user_send_text" | "user_send_group_text"; groupId?: string; senderId: string; recipientId: string; messageId: string; text: string; timestamp: string }
   | { kind: "unsupported"; eventName: string };
 
 /** Only user_send_text is handled; everything else (images, follow, seen …) is acknowledged and ignored. */
@@ -85,7 +85,7 @@ export function parseZaloWebhookEvent(rawBody: string): ZaloWebhookEvent {
     return { kind: "unsupported", eventName: "malformed" };
   }
   const eventName = typeof body.event_name === "string" ? body.event_name : "unknown";
-  if (eventName !== "user_send_text") return { kind: "unsupported", eventName: eventName.slice(0, 64) };
+  if (eventName !== "user_send_text" && eventName !== "user_send_group_text") return { kind: "unsupported", eventName: eventName.slice(0, 64) };
   const sender = (body.sender ?? {}) as { id?: unknown };
   const recipient = (body.recipient ?? {}) as { id?: unknown };
   const message = (body.message ?? {}) as { text?: unknown; msg_id?: unknown };
@@ -93,5 +93,7 @@ export function parseZaloWebhookEvent(rawBody: string): ZaloWebhookEvent {
   const messageId = String(message.msg_id ?? "");
   const text = typeof message.text === "string" ? message.text : "";
   if (!/^[0-9]{1,32}$/.test(senderId) || !messageId || messageId.length > 128 || !text.trim()) return { kind: "unsupported", eventName: "user_send_text_invalid" };
-  return { kind: "text", eventName, senderId, recipientId: String(recipient.id ?? ""), messageId, text: text.slice(0, 2000), timestamp: String(body.timestamp ?? "") };
+  const group = eventName === "user_send_group_text";
+  if (group && (!/^[a-zA-Z0-9_-]{1,64}$/.test(String(recipient.id ?? "")) || !/^[0-9]{1,32}$/.test(String(body.oa_id ?? "")))) return { kind: "unsupported", eventName: "invalid_group" };
+  return { kind: "text", eventName, ...(group ? { groupId: String(recipient.id) } : {}), senderId, recipientId: String(group ? body.oa_id : recipient.id ?? ""), messageId, text: text.slice(0, 2000), timestamp: String(body.timestamp ?? "") };
 }

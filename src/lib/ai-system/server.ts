@@ -6,8 +6,7 @@ import { notFound, redirect } from "next/navigation";
 import { NextResponse } from "next/server";
 
 import { getAiConfig } from "@/lib/ai-assistant/config";
-import { FakeAiProvider } from "@/lib/ai-assistant/fake-provider";
-import { GeminiProvider } from "@/lib/ai-assistant/gemini-provider";
+import { createTextProvider } from "@/lib/ai-assistant/provider-factory";
 import { requireActiveUser } from "@/lib/auth/session";
 import { hasPermission } from "@/lib/auth/permissions";
 import { getShopeeFlags } from "@/lib/feature-flags";
@@ -31,7 +30,7 @@ export function getSystemAssistantDeps(): AssistantDeps & { identityStore: Supab
     aiConfig,
     config: getSystemAssistantConfig(),
     flags: { adsRealData: getShopeeFlags().adsDataSource === "real" },
-    provider: () => (aiConfig.provider === "fake" ? new FakeAiProvider(systemDemoScript, "fake-demo") : new GeminiProvider({ apiKey: process.env.GEMINI_API_KEY, model: aiConfig.model, baseUrl: aiConfig.geminiBaseUrl })),
+    provider: () => createTextProvider(aiConfig, systemDemoScript),
     // metadata only: never a question, an answer or a figure
     log: (e) => console.info(JSON.stringify({ source: "ai-system", ...e })),
   };

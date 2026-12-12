@@ -37,6 +37,7 @@ export const PRODUCT_CONTEXT_TTL_MS = 2 * 60 * 60 * 1000;
 export const PRODUCT_CHOICES_SHOWN = 5;
 
 export interface IncomingMessage {
+  groupId?: string;
   channel: ConversationChannel;
   externalUserId: string;
   providerMessageId: string;
@@ -110,12 +111,12 @@ export interface ConversationStore {
 }
 
 export interface OutboundSender {
-  sendText(externalUserId: string, text: string): Promise<{ ok: true; providerMessageId: string | null } | { ok: false; errorCode: string }>;
+  sendText(externalUserId: string, text: string, groupId?: string): Promise<{ ok: true; providerMessageId: string | null } | { ok: false; errorCode: string }>;
 }
 
 export interface ConversationDeps {
   /** OA-only business assistant; identity is resolved again from the signed sender. */
-  oaAssistant?: (input: { zaloUserId: string; question: string }) => Promise<string[]>;
+  oaAssistant?: (input: { zaloUserId: string; question: string; groupId?: string; history?: string[] }) => Promise<string[]>;
   store: ConversationStore;
   sender: OutboundSender;
   analyst: ProductAnalyst;
@@ -196,7 +197,7 @@ export async function acceptIncomingMessage(deps: ConversationDeps, message: Inc
   const routed = routeMessage(message.text);
   const link = await deps.store.findLink(message.channel, message.externalUserId);
   const usable = link?.status === "active" ? link : null;
-  const conversation = await deps.store.upsertConversation(message.channel, message.externalUserId, usable?.internalUserId ?? null);
+  const conversation = await deps.store.upsertConversation(message.channel, message.groupId ? `gmf:${message.groupId}:${message.externalUserId}` : message.externalUserId, usable?.internalUserId ?? null);
   // store only what the conversation needs: link codes redacted, unlinked followers' text not kept
   const text = routed.linkCode ? "[mã liên kết]" : usable ? message.text.slice(0, 4000) : "[người dùng chưa liên kết]";
   const ins = await deps.store.insertInboundMessage({ conversationId: conversation.id, channel: message.channel, providerMessageId: message.providerMessageId, text, intent: routed.linkCode ? "LINK" : null });
@@ -215,7 +216,7 @@ export async function processAcceptedMessage(deps: ConversationDeps, accepted: A
   const reply = async (text: string | string[], status: InboundStatus = "replied") => {
     let last: Awaited<ReturnType<OutboundSender["sendText"]>> = { ok: true, providerMessageId: null };
     for (const part of Array.isArray(text) ? text : [text]) {
-      last = await deps.sender.sendText(message.externalUserId, part);
+      last = await deps.sender.sendText(message.externalUserId, part, message.groupId);
       await store.insertOutboundMessage({ conversationId: conversation.id, channel: message.channel, text: part, status: last.ok ? "sent" : "failed", providerMessageId: last.ok ? last.providerMessageId : null, errorCode: last.ok ? null : last.errorCode });
       if (!last.ok) break;
     }
@@ -225,6 +226,10 @@ export async function processAcceptedMessage(deps: ConversationDeps, accepted: A
   const routedRaw = routeMessage(message.text);
 
   // 1. account linking — the only thing an unlinked user can do
+  if (routedRaw.linkCode && message.groupId) {
+    await store.setInboundStatus(accepted.messageId, "ignored");
+    return "not_allowed";
+  }
   if (routedRaw.linkCode) {
     const day = now.toISOString().slice(0, 10);
     const failures = conversation.context.linkFailures?.day === day ? conversation.context.linkFailures.count : 0;
@@ -247,6 +252,10 @@ export async function processAcceptedMessage(deps: ConversationDeps, accepted: A
 
   // 2. unlinked follower: one notice per interval, otherwise silent (not exposed to all OA followers)
   const link = accepted.link;
+  if (!link && message.groupId) {
+    await store.setInboundStatus(accepted.messageId, "ignored");
+    return "unlinked_silent";
+  }
   if (!link) {
     const last = conversation.context.unlinkedNoticeAt ? Date.parse(conversation.context.unlinkedNoticeAt) : 0;
     if (now.getTime() - last < UNLINKED_NOTICE_INTERVAL_MS) {
@@ -267,7 +276,9 @@ export async function processAcceptedMessage(deps: ConversationDeps, accepted: A
     let parts: string[];
     let outcome: ConversationOutcome = "system_assistant";
     try {
-      parts = await deps.oaAssistant({ zaloUserId: message.externalUserId, question: message.text });
+      const turns = await store.recentTurns?.(conversation.id, 8, accepted.messageId).catch(() => []);
+      const history = (turns ?? []).filter((t) => t.role === "user").slice(-4).map((t) => t.text.slice(0, 500));
+      parts = await deps.oaAssistant({ history, zaloUserId: message.externalUserId, question: message.text, groupId: message.groupId });
       if (!parts.length) throw new Error("empty_assistant_response");
     } catch {
       parts = ["Mình chưa lấy được dữ liệu lúc này. Bạn thử lại sau nhé."];

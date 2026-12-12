@@ -499,3 +499,20 @@ test("công nợ NCC: admin gets the report, unlinked / non-admin get nothing, f
   assert.equal(await handleIncomingConversationMessage(deps, msg("nợ nhà cung cấp")), "supplier_debt_failed");
   assert.equal(sent[sent.length - 1].text, MESSAGES.supplierDebtFailed);
 });
+
+
+test("GMF service isolates group threads, sends to the group and never consumes public link codes", async () => {
+  const { store, deps, msg } = setup(); linkAdmin(store);
+  const targets: Array<{ user: string; group?: string }> = [];
+  deps.sender.sendText = async (user, _text, group) => { targets.push({ user, group }); return { ok: true, providerMessageId: "sent" }; };
+  deps.oaAssistant = async (input) => { assert.equal(input.groupId, "group-one"); return ["📦 Báo cáo"]; };
+  const question = { ...msg("Hôm nay hàng về những gì?"), groupId: "group-one" };
+  assert.equal(await handleIncomingConversationMessage(deps, question), "system_assistant");
+  assert.equal(store.conversations.has("gmf:group-one:5550001"), true);
+  assert.equal(store.conversations.has("5550001"), false);
+  assert.deepEqual(targets, [{ user: "5550001", group: "group-one" }]);
+  assert.equal(await handleIncomingConversationMessage(deps, { ...msg("LINK ABCD2345"), groupId: "group-one" }), "not_allowed");
+  assert.equal(targets.length, 1);
+  assert.equal(await handleIncomingConversationMessage(deps, { ...msg("Hôm nay hàng về những gì?", "9990001"), groupId: "group-one" }), "unlinked_silent");
+  assert.equal(targets.length, 1);
+});

@@ -36,11 +36,19 @@ export class SupabaseConversationStore implements ConversationStore {
     const { data: anchor, error: aErr } = await this.db.from("ai_messages").select("created_at").eq("id", beforeMessageId).maybeSingle<{ created_at: string }>();
     check(aErr, "recentTurns.anchor");
     if (!anchor) return [];
+    const convo = await this.db.from("ai_conversations").select("external_user_id, internal_user_id").eq("id", conversationId).maybeSingle();
+    check(convo.error, "recentTurns.scope");
+    if (!convo.data?.internal_user_id) return [];
+    const sender = String(convo.data.external_user_id).split(":").at(-1)!;
+    const link = await this.db.from("zalo_user_links").select("linked_at").eq("zalo_user_id", sender).eq("internal_user_id", convo.data.internal_user_id).eq("status", "active").maybeSingle();
+    check(link.error, "recentTurns.link");
+    if (!link.data?.linked_at) return [];
     const { data, error } = await this.db
       .from("ai_messages")
       .select("direction, text, processing_status, intent")
       .eq("conversation_id", conversationId)
       .lt("created_at", anchor.created_at)
+      .gte("created_at", link.data.linked_at)
       .in("processing_status", ["replied", "sent"])
       .order("created_at", { ascending: false })
       .limit(limit);

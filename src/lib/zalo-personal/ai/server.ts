@@ -9,8 +9,8 @@ import { redirect } from "next/navigation";
 import { NextResponse } from "next/server";
 
 import { getAiConfig } from "@/lib/ai-assistant/config";
-import { echoSourcesScript, FakeAiProvider } from "@/lib/ai-assistant/fake-provider";
-import { GeminiProvider } from "@/lib/ai-assistant/gemini-provider";
+import { echoSourcesScript } from "@/lib/ai-assistant/fake-provider";
+import { createTextProvider } from "@/lib/ai-assistant/provider-factory";
 import { hasPermission } from "@/lib/auth/permissions";
 import { createAdminClient } from "@/lib/supabase/admin";
 
@@ -26,7 +26,7 @@ export function getAiDeps(): AiDeps {
     dashboard: getDashboardDeps().store,
     store: new SupabaseAiStore(createAdminClient()),
     config,
-    provider: () => (config.provider === "fake" ? new FakeAiProvider(echoSourcesScript, "fake-demo") : new GeminiProvider({ apiKey: process.env.GEMINI_API_KEY, model: config.model, baseUrl: config.geminiBaseUrl })),
+    provider: () => createTextProvider(config, echoSourcesScript),
   };
 }
 

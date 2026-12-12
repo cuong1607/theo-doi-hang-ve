@@ -37,6 +37,10 @@ export interface ResponseConstraints {
 export interface ChannelContext {
   channel: SystemChannel;
   audience: Audience;
+  /** Server-verified intersection of every member's access in the sole GMF group. */
+  sharedToolNames?: readonly string[];
+  sharedShopIds?: readonly string[];
+  recentQuestions?: readonly string[];
   /** opaque thread reference for logs (never shown, never sent to the model) */
   conversationRef: string | null;
   constraints: ResponseConstraints;
@@ -103,6 +107,7 @@ export interface ToolContext {
   now: Date;
   maxRows: number;
   flags: ToolFlags;
+  allowedShopIds?: readonly string[];
   signal: AbortSignal;
 }
 
@@ -154,8 +159,8 @@ export interface AssistantResponse {
   caveats: string[];
   tools: ToolUseView[];
   meta: {
-    planner: "gemini" | "rules" | "none";
-    synthesis: "gemini" | "formatter" | "none";
+    planner: "gemini" | "openai" | "rules" | "none";
+    synthesis: "gemini" | "openai" | "formatter" | "none";
     model: string | null;
     generatedAt: string;
     /** why the model was not used for the wording (policy, budget, invalid output …) */

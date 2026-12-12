@@ -11,8 +11,7 @@ import { notFound } from "next/navigation";
 import { NextResponse } from "next/server";
 
 import { getAiConfig } from "@/lib/ai-assistant/config";
-import { FakeAiProvider } from "@/lib/ai-assistant/fake-provider";
-import { GeminiProvider } from "@/lib/ai-assistant/gemini-provider";
+import { createTextProvider } from "@/lib/ai-assistant/provider-factory";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { isZaloPersonalDashboardEnabled } from "@/lib/zalo-personal/config";
 import { authorizeZaloApi, requireZaloPersonal } from "@/lib/zalo-personal/dashboard/server";
@@ -42,7 +41,7 @@ export function getEngineDeps(workerId: string, signal?: AbortSignal): EngineDep
     store: new SupabaseTaskStore(createAdminClient()),
     config: getTaskEngineConfig(),
     aiConfig,
-    provider: () => (aiConfig.provider === "fake" ? new FakeAiProvider(taskDemoScript, "fake-demo") : new GeminiProvider({ apiKey: process.env.GEMINI_API_KEY, model: aiConfig.model, baseUrl: aiConfig.geminiBaseUrl })),
+    provider: () => createTextProvider(aiConfig, taskDemoScript),
     // PHASE 07: Zalo Personal reminders go into the reply outbound queue (sent by the
     // connection's worker after the claim gates). Available only while replies +
     // sending are on system-wide; the channel flag / kill switch / preference gate it too.
