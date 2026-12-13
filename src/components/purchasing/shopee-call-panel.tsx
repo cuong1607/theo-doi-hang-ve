@@ -83,7 +83,7 @@ export function ShopeeCallPanel({ initialRuns, initialAutomation }: { initialRun
       <p>Chỉ lấy SKU <code>tham_bali_to</code> và <code>tham_cuu_to</code>, trạng thái Chưa xử lý / Đã xử lý. Chỉ gọi số lượng chưa có trong các bản đã gửi GMF cùng ngày gọi hàng; bỏ Cừu 40×40 và 40×60 như mẫu cũ.</p>
       <p>Chống trùng tính từ các bản gửi thành công qua tính năng này. Hệ thống chưa biết những đơn đã gọi thủ công trước đây; có thể chọn xem trước để đối chiếu lần đầu.</p>
       <p>Đọc trực tiếp Shopee, chia lượt quét 90 ngày gần nhất. Không giới hạn riêng hôm nay. Không lưu thông tin khách hàng, không dùng GPT.</p>
-      <p>Cuối text có phần đối chiếu kho Bali/Cừu từ Google Sheets theo đúng nhóm, mẫu và kích thước. Chỉ ghi chú có sẵn; chưa tự trừ số lượng gọi hoặc giữ hàng trong kho.</p>
+      <p>Đối chiếu kho Bali/Cừu theo đúng nhóm, mẫu và kích thước. Mẫu có sẵn chỉ nằm ở phần kho cuối tin, không lặp trong danh sách cần gọi. Chưa xác nhận đủ số lượng hoặc giữ hàng; không sửa file kho.</p>
       <p>Bấm chạy thử để quét, tạo text và gửi vào GMF. Có thể chọn chỉ xem trước. Nếu đóng trang khi đang quét, mở lại và bấm tiếp tục.</p>
       <div className="flex flex-wrap gap-2">
         <Button disabled={running || !!current && ["scanning", "verifying", "ready", "sending", "uncertain"].includes(current.status)} onClick={() => void drive()}>Chạy thử và gửi GMF</Button>

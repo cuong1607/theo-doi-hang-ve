@@ -11,7 +11,7 @@ import { getSoleGmfGroup, sendGmfText, verifySoleGmfGroup } from "@/lib/zalo/gmf
 import { CALL_STATUSES, readCallLines, parseCallPattern, newCallLines, formatCallReport, callMessageParts, hasCallVariationSku, type CallLine } from "./report";
 import { CALL_SCHEDULE, callingDate, type CallSlotKey } from "./schedule";
 import { checkWarehouseStock } from "./warehouse-reader";
-import { warehouseNote, type WarehouseCheck } from "./warehouse";
+import { warehouseNote, partitionCallStock, type WarehouseCheck } from "./warehouse";
 
 interface Shop { shopId: string; externalShopId: string }
 interface Task extends Shop { from: number; to: number; status: typeof CALL_STATUSES[number] }
@@ -224,13 +224,14 @@ async function scanStep(run: Run, save: (patch: Partial<Run>) => Promise<void>) 
   }
   const included = parsed.filter((l) => l !== null);
   p.excluded = fresh.reduce((n, line, i) => n + (parsed[i] === null ? line.quantity : 0), 0);
-  const body = formatCallReport(included);
-  if (!body) { await save({ status: "empty", lines: [], progress: p, report_text: "Không có đơn/dòng hàng mới đủ điều kiện gọi hàng.", error_code: null }); return; }
+  if (!included.length) { await save({ status: "empty", lines: [], progress: p, report_text: "Không có đơn/dòng hàng mới đủ điều kiện gọi hàng.", error_code: null }); return; }
+  p.warehouseCheck = await checkWarehouseStock(included, process.env.PURCHASING_WAREHOUSE_SPREADSHEET_ID);
+  const { toCall, inStock } = partitionCallStock(included, p.warehouseCheck);
+  const body = formatCallReport(toCall) || "✅ Các mẫu mới đều có sẵn trong kho; không có mẫu cần gọi thêm.";
   const scheduleLabel = run.schedule_slot ? CALL_SCHEDULE.find((s) => s.key === run.schedule_slot)!.time : "Thủ công";
   const scopeLabel = run.schedule_slot === "0620" ? "Tổng hợp đầu ngày; các lượt sau chỉ gọi phần bổ sung." : "Chỉ số lượng chưa gọi trong ngày gọi hàng này.";
   const cuuNote = run.target_skus.includes("tham_cuu_to") ? `Đã loại Cừu 40×40 và 40×60: ${p.excluded} sản phẩm.\n` : "";
-  const callText = `📅 ${new Date().toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" })}\nLượt: ${scheduleLabel} · Ngày gọi: ${run.call_date}\nNguồn: 5 shop · Chưa xử lý / Đã xử lý\n${scopeLabel}\n\n${body}\n\nTổng: ${included.reduce((n, l) => n + l.quantity, 0)} sản phẩm · ${new Set(included.map((l) => `${l.shopId}:${l.orderSn}`)).size} đơn\n${cuuNote}Mã bản gọi: ${run.id.slice(0, 8)} · Quét ${p.horizonDays} ngày gần nhất.`;
-  p.warehouseCheck = await checkWarehouseStock(included, process.env.PURCHASING_WAREHOUSE_SPREADSHEET_ID);
+  const callText = `📅 ${new Date().toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" })}\nLượt: ${scheduleLabel} · Ngày gọi: ${run.call_date}\nNguồn: 5 shop · Chưa xử lý / Đã xử lý\n${scopeLabel}\n\n${body}\n\nCần gọi: ${toCall.reduce((n, l) => n + l.quantity, 0)} sản phẩm · ${new Set(toCall.map((l) => `${l.shopId}:${l.orderSn}`)).size} đơn\nCó mẫu trong kho: ${inStock.reduce((n, l) => n + l.quantity, 0)} sản phẩm trong đơn (xem phần kho bên dưới).\n${cuuNote}Mã bản gọi: ${run.id.slice(0, 8)} · Quét ${p.horizonDays} ngày gần nhất.`;
   const report = `${callText}\n\n━━━━━━━━━━━━━━\n\n${warehouseNote(p.warehouseCheck)}`;
   const parts = callMessageParts(report);
   // Only undelivered drafts may be replaced. The run is still verifying and
@@ -238,6 +239,8 @@ async function scanStep(run: Run, save: (patch: Partial<Run>) => Promise<void>) 
   const removed = await db().from(MESSAGES).delete().eq("run_id", run.id).in("status", ["pending", "failed"]); assertDb(removed.error);
   const inserted = await db().from(MESSAGES).upsert(parts.map((text, part) => ({ run_id: run.id, part, text, status: "pending" })), { onConflict: "run_id,part" }); assertDb(inserted.error);
   p.preparedAt = new Date().toISOString();
+  // Finalize every processed line, including stocked lines, so later slots do
+  // not call them again if the sheet changes. Keep the warehouse snapshot too.
   await save({ status: "ready", lines: included, report_text: report, progress: p, error_code: null });
 }
 

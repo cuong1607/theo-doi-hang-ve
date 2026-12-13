@@ -1,9 +1,16 @@
 # Ghi chú hàng có sẵn tại kho trong bản gọi hàng
 
 Cuối text Bali/Cừu gửi GMF có thêm mục “MẪU CÓ SẴN TẠI KHO”, gồm nhóm, mẫu
-và kích thước khớp với chính những dòng đang gọi. Đây chỉ là ghi chú: không
-trừ số lượng gọi, không ghi giảm/giữ hàng, không sửa Google Sheets và không
-khẳng định kho đủ số lượng để đáp ứng toàn bộ đơn.
+và kích thước khớp với các dòng mới. Theo yêu cầu cập nhật ngày 13/12, mẫu có
+sẵn chỉ hiển thị ở phần kho, loại khỏi danh sách cần gọi và tổng số cần gọi.
+Không ghi giảm/giữ hàng, không sửa Google Sheets và không khẳng định kho đủ
+số lượng để đáp ứng toàn bộ đơn. Đây là loại theo sự hiện diện mẫu, không
+phải tính số lượng thiếu theo tồn kho.
+
+Sau khi toàn bộ tin gửi thành công, vẫn ghi nhận chống trùng cho mọi dòng đã
+xử lý, gồm dòng có sẵn trong kho. Nếu tất cả đều có sẵn vẫn gửi phần kho và
+thông báo không cần gọi thêm, rồi ghi nhận chống trùng. Tab lỗi không loại
+dòng nào của tab đó khỏi danh sách cần gọi. Bản đã gửi giữ nguyên.
 
 ## Nguồn đọc
 
@@ -53,7 +60,8 @@ GMF, không đổi ledger và không đọc lại Shopee.
 
 Tests `warehouse.test.ts`: CSV quoted commas/newlines, hai cấu trúc tab, nhóm/
 kích thước, mã 07/7, kitchen, dấu %, mục chưa rõ, số lượng 0, không gửi dữ liệu
-đơn qua request Google, không trừ số gọi, tab lỗi/đổi định dạng và chỉ đọc Bali
+đơn qua request Google, loại mẫu có sẵn khỏi danh sách cần gọi, giữ nguyên
+số lượng dòng nguồn/chống trùng, toàn bộ có sẵn, tab lỗi/đổi định dạng và chỉ đọc Bali
 khi bản gọi không có Cừu. Cùng các test calling/schedule/GMF/privacy/report:
 34 tests đạt, TypeScript và ESLint đạt trước triển khai.
 

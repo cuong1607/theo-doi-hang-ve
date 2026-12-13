@@ -122,6 +122,13 @@ export function matchWarehouseStock(lines: readonly PatternLine[], entries: read
   }
   return [...matches.values()].sort((a, b) => a.parentSku.localeCompare(b.parentSku) || a.group.localeCompare(b.group) || a.size.localeCompare(b.size, "vi", { numeric: true }) || a.pattern.localeCompare(b.pattern, "vi", { numeric: true }));
 }
+export function partitionCallStock(lines: readonly PatternLine[], check: WarehouseCheck) {
+  const verified = new Set(check.sources.filter((s) => s.status === "ok").map((s) => s.sku));
+  const matches = new Set(check.matches.filter((m) => verified.has(m.parentSku)).map(matchKey));
+  const toCall: PatternLine[] = [], inStock: PatternLine[] = [];
+  for (const line of lines) (matches.has(matchKey(line)) ? inStock : toCall).push(line);
+  return { toCall, inStock };
+}
 export function warehouseNote(check: WarehouseCheck): string {
   const lines = ["🏠 MẪU CÓ SẴN TẠI KHO", "Nhóm · Mẫu · Kích thước"];
   for (const source of check.sources) {
@@ -136,6 +143,6 @@ export function warehouseNote(check: WarehouseCheck): string {
     if (source.issues) lines.push(`⚠️ Tab kho có ${source.issues} ô chứa mục chưa rõ/đang lỗi${source.issueCells?.length ? ` (${source.issueCells.join(", ")})` : ""}; chưa dùng các mục không rõ để xác nhận có sẵn.`);
     lines.push(`Nguồn: tab ${source.title}.`);
   }
-  lines.push("", `🕒 Đối chiếu kho: ${new Date(check.checkedAt).toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" })}`, "Ghi chú theo danh sách kho; chưa xác nhận đủ số lượng, chưa trừ số lượng gọi hoặc giữ hàng.");
+  lines.push("", `🕒 Đối chiếu kho: ${new Date(check.checkedAt).toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" })}`, "Mẫu có sẵn chỉ liệt kê ở phần kho, không đưa vào danh sách cần gọi. Chưa xác nhận đủ số lượng hoặc giữ hàng; không thay đổi file kho.");
   return lines.join("\n");
 }
