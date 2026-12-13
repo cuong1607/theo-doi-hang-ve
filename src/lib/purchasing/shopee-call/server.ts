@@ -8,7 +8,7 @@ import { parseSalesOrderListPage } from "@/lib/channels/shopee/product-analytics
 import { getValidZaloAccessToken } from "@/lib/zalo/token";
 import { getZaloWebhookConfig } from "@/lib/zalo/webhook-handler";
 import { getSoleGmfGroup, sendGmfText, verifySoleGmfGroup } from "@/lib/zalo/gmf";
-import { CALL_STATUSES, readCallLines, parseCallPattern, newCallLines, formatCallReport, callMessageParts, type CallLine } from "./report";
+import { CALL_STATUSES, readCallLines, parseCallPattern, newCallLines, formatCallReport, callMessageParts, hasCallVariationSku, type CallLine } from "./report";
 import { CALL_SCHEDULE, callingDate, type CallSlotKey } from "./schedule";
 import { checkWarehouseStock } from "./warehouse-reader";
 import { warehouseNote, type WarehouseCheck } from "./warehouse";
@@ -208,7 +208,7 @@ async function scanStep(run: Run, save: (patch: Partial<Run>) => Promise<void>) 
     const result = await db().from("purchasing_shopee_call_daily_ledger").select("line_key,quantity_sent").eq("call_date", run.call_date).in("line_key", keys.slice(i, i + 100)); assertDb(result.error);
     for (const l of result.data ?? []) sent.set(l.line_key, l.quantity_sent);
   }
-  const fresh = newCallLines([...lines.values()], sent);
+  const fresh = newCallLines([...lines.values()], sent).filter((line) => hasCallVariationSku(line.modelSku));
   const parsed: Array<ReturnType<typeof parseCallPattern>> = [];
   p.issues = [];
   for (const line of fresh) {

@@ -16,6 +16,12 @@ export interface PatternLine extends CallLine { group: string; pattern: string; 
 const GROUPS = ["BACAU", "NT", "NTNEW", "ARAP", "VINTAGE", "CARO", "BALI", "TRON", "OVAL", "HD", "PC", "GOC", "THD"];
 const record = (v: unknown): Record<string, unknown> => v && typeof v === "object" ? v as Record<string, unknown> : {};
 
+export function hasCallVariationSku(sku: string): boolean {
+  const value = sku.trim();
+  // Bare product/size prefixes have no group or pattern code (random clearance).
+  return !!value && !/^tham_bali_trai_san_[\d.,mxcm×\s]+$/i.test(value);
+}
+
 /** Copies only permitted fields. Customer data never enters a run or ledger. */
 export function readCallLines(raw: unknown, shopId: string, expectedOrders: readonly string[], targetSkus: readonly CallLine["parentSku"][] = CALL_SKUS): { lines: CallLine[]; eligibleOrders: Set<string> } {
   const clean = minimalOrderResponse(raw);
@@ -36,6 +42,8 @@ export function readCallLines(raw: unknown, shopId: string, expectedOrders: read
       const item = record(value), parentSku = String(item.item_sku ?? "").trim();
       if (!CALL_SKUS.includes(parentSku as typeof CALL_SKUS[number])) continue;
       if (!targetSkus.includes(parentSku as CallLine["parentSku"])) continue;
+      // An unconfigured variation is intentionally outside the calling scope.
+      if (!hasCallVariationSku(String(item.model_sku ?? ""))) continue;
       const original = Number(item.model_quantity_purchased);
       const cancelled = Number(item.cancelled_qty ?? 0);
       if (!Number.isSafeInteger(cancelled) || cancelled < 0 || cancelled > original) throw new Error("shopee_invalid_quantity");
@@ -61,6 +69,8 @@ function sizeLabel(raw: string): string {
   return `${match[1]}cmx${match[2]}cm`;
 }
 export function parseCallPattern(line: CallLine): PatternLine | null {
+  // Also cover drafts scanned before the missing-variation-SKU rule was added.
+  if (!hasCallVariationSku(line.modelSku)) return null;
   if (line.parentSku === "tham_cuu_to") {
     const at = line.modelName.indexOf(",");
     const pattern = (at < 0 ? line.modelName : line.modelName.slice(0, at)).trim();

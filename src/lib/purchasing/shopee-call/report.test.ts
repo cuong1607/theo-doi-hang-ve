@@ -18,6 +18,22 @@ test("calling data only admits exact target parent SKUs and READY_TO_SHIP/PROCES
   assert.throws(() => readCallLines(payload([]), "s", ["A"]), /missing_order/);
   assert.throws(() => readCallLines(payload([order("PROCESSED", { item_list: null })]), "s", ["A"]), /missing_items/);
 });
+test("missing variation SKUs are skipped for both families, including older drafts", () => {
+  for (const parentSku of ["tham_bali_to", "tham_cuu_to"] as const) {
+    for (const sku of [undefined, null, "", "   "]) {
+      const raw = payload([order("PROCESSED", { item_list: [item, { ...item, item_sku: parentSku, model_sku: sku, model_id: null }] })]);
+      assert.deepEqual(readCallLines(raw, "s", ["A"]).lines, readCallLines(payload([order()]), "s", ["A"]).lines);
+      assert.equal(parseCallPattern(line({ parentSku, modelSku: String(sku ?? "") })), null);
+    }
+  }
+  // A nonempty unrecognized SKU still requires review rather than guessing.
+  assert.throws(() => parseCallPattern(line({ modelSku: "unknown" })), /Không nhận diện/);
+  for (const sku of ["tham_bali_trai_san_1m6x2m3", "tham_bali_trai_san_1m2x1m6"]) {
+    assert.equal(parseCallPattern(line({ modelSku: sku, modelName: "XẢ MẪU [ NGẪU NHIÊN],160cmx230cm" })), null);
+    assert.equal(readCallLines(payload([order("PROCESSED", { item_list: [{ ...item, model_sku: sku }] })]), "s", ["A"]).lines.length, 0);
+  }
+});
+
 test("line identity is shop-specific, merges duplicate occurrences, and excludes cancelled quantity", () => {
   const raw = payload([order("PROCESSED", { item_list: [item, { ...item, model_quantity_purchased: 3, cancelled_qty: 1 }] })]);
   const a = readCallLines(raw, "s1", ["A"]).lines[0]!;
