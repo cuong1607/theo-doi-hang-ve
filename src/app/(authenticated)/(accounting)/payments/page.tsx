@@ -1,12 +1,12 @@
 import Link from "next/link";
 import { requirePermission } from "@/lib/auth/session";
-import { AlertTriangle, Wallet } from "lucide-react";
+import { AlertTriangle, Download, Wallet } from "lucide-react";
 
 import { createAdminClient } from "@/lib/supabase/admin";
-import { getPaymentList } from "@/lib/payments/list";
+import { getPaymentList, getPaymentTotalAmount } from "@/lib/payments/list";
 import { formatCurrency } from "@/lib/format";
 import { ListPagination } from "@/components/list-pagination";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
   Table,
@@ -55,19 +55,38 @@ export default async function PaymentsPage({
   const search = (params.q ?? "").trim();
   const page = Math.max(1, Number(params.page) || 1);
 
-  const [suppliers, { rows, total, error }] = await Promise.all([
+  const filters = { fromDate, toDate, supplierId, search };
+  const [suppliers, { rows, total, error }, totalAmount] = await Promise.all([
     getAllSuppliers(),
-    getPaymentList({ fromDate, toDate, supplierId, search }, page, PAGE_SIZE),
+    getPaymentList(filters, page, PAGE_SIZE),
+    getPaymentTotalAmount(filters),
   ]);
 
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
   const hasFilter = !!(fromDate || toDate || supplierId || search);
 
+  const exportParams = new URLSearchParams();
+  if (fromDate) exportParams.set("from", fromDate);
+  if (toDate) exportParams.set("to", toDate);
+  if (supplierId) exportParams.set("supplier", supplierId);
+  if (search) exportParams.set("q", search);
+  const exportQs = exportParams.toString();
+  const exportHref = exportQs ? `/api/payments/export?${exportQs}` : "/api/payments/export";
+
   return (
     <div className="space-y-6">
-      <div>
-        <h2 className="text-2xl font-bold tracking-tight">Lịch sử thanh toán</h2>
-        <p className="text-muted-foreground">Bộ lọc ngày tính theo ngày thanh toán.</p>
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <h2 className="text-2xl font-bold tracking-tight">Lịch sử thanh toán</h2>
+          <p className="text-muted-foreground">Bộ lọc ngày tính theo ngày thanh toán.</p>
+        </div>
+        <a
+          href={exportHref}
+          className={buttonVariants({ variant: "outline" })}
+          title={hasFilter ? "Xuất các thanh toán theo bộ lọc hiện tại" : "Xuất toàn bộ thanh toán"}
+        >
+          <Download aria-hidden="true" /> Xuất Excel
+        </a>
       </div>
 
       <Card>
@@ -78,8 +97,21 @@ export default async function PaymentsPage({
       </Card>
 
       <Card>
-        <CardHeader>
+        <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-4 space-y-0">
           <CardTitle>Danh sách thanh toán</CardTitle>
+          {!error && (
+            <div
+              data-testid="payment-total"
+              className="rounded-md border bg-muted/40 px-4 py-2 text-right"
+            >
+              <p className="text-xs text-muted-foreground">
+                {hasFilter ? "Tổng tiền theo bộ lọc" : "Tổng tiền tất cả"} · {total} phiếu
+              </p>
+              <p className="text-lg font-semibold tabular-nums">
+                {totalAmount.error ? "—" : formatCurrency(totalAmount.amount)}
+              </p>
+            </div>
+          )}
         </CardHeader>
         <CardContent>
           {error ? (
