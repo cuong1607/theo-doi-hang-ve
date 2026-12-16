@@ -231,7 +231,7 @@ async function scanStep(run: Run, save: (patch: Partial<Run>) => Promise<void>) 
   const scheduleLabel = run.schedule_slot ? CALL_SCHEDULE.find((s) => s.key === run.schedule_slot)!.time : "Thủ công";
   const scopeLabel = run.schedule_slot === "0620" ? "Tổng hợp đầu ngày; các lượt sau chỉ gọi phần bổ sung." : "Chỉ số lượng chưa gọi trong ngày gọi hàng này.";
   const cuuNote = run.target_skus.includes("tham_cuu_to") ? `Đã loại Cừu 40×40 và 40×60: ${p.excluded} sản phẩm.\n` : "";
-  const callText = `📅 ${new Date().toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" })}\nLượt: ${scheduleLabel} · Ngày gọi: ${run.call_date}\nNguồn: 5 shop · Chưa xử lý / Đã xử lý\n${scopeLabel}\n\n${body}\n\nCần gọi: ${toCall.reduce((n, l) => n + l.quantity, 0)} sản phẩm · ${new Set(toCall.map((l) => `${l.shopId}:${l.orderSn}`)).size} đơn\nCó mẫu trong kho: ${inStock.reduce((n, l) => n + l.quantity, 0)} sản phẩm trong đơn (xem phần kho bên dưới).\n${cuuNote}Mã bản gọi: ${run.id.slice(0, 8)} · Quét ${p.horizonDays} ngày gần nhất.`;
+  const callText = `📅 ${new Date().toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" })}\nLượt: ${scheduleLabel} · Ngày gọi: ${run.call_date}\nNguồn: 5 shop · Chưa xử lý / Đã xử lý\n${scopeLabel}\n\n${body}\n\nCần gọi: ${toCall.reduce((n, l) => n + l.quantity, 0)} sản phẩm · ${new Set(toCall.map((l) => `${l.shopId}:${l.orderSn}`)).size} đơn\nĐã trừ theo kho: ${inStock.reduce((n, l) => n + l.quantity, 0)} sản phẩm (xem phần kho bên dưới).\n${cuuNote}Mã bản gọi: ${run.id.slice(0, 8)} · Quét ${p.horizonDays} ngày gần nhất.`;
   const report = `${callText}\n\n━━━━━━━━━━━━━━\n\n${warehouseNote(p.warehouseCheck)}`;
   const parts = callMessageParts(report);
   // Only undelivered drafts may be replaced. The run is still verifying and
