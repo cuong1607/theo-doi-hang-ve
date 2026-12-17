@@ -98,6 +98,30 @@ export function parseCallPattern(line: CallLine): PatternLine | null {
   return { ...line, group, pattern, size: sizeLabel(match[3]!) };
 }
 
+export interface ManualCallLine { line: CallLine; reason: string }
+/**
+ * Unrecognised patterns never block the whole call: they are split out so the
+ * rest is sent, and listed separately for a manual call.
+ */
+export function splitCallPatterns(lines: readonly CallLine[]): { included: PatternLine[]; manual: ManualCallLine[]; excluded: number } {
+  const included: PatternLine[] = [], manual: ManualCallLine[] = [];
+  let excluded = 0;
+  for (const line of lines) {
+    try {
+      const parsed = parseCallPattern(line);
+      if (parsed) included.push(parsed); else excluded += line.quantity;
+    } catch (error) {
+      manual.push({ line, reason: error instanceof Error ? error.message : "Không nhận diện được mẫu" });
+    }
+  }
+  return { included, manual, excluded };
+}
+export function formatManualCallSection(manual: readonly ManualCallLine[]): string {
+  if (!manual.length) return "";
+  const rows = manual.map(({ line, reason }) => `• Đơn ${line.orderSn} · ${line.modelSku || "thiếu SKU"} · ${line.modelName || "thiếu phân loại"} · SL ${line.quantity} · ${reason}`);
+  return [`⚠️ CẦN GỌI TAY: ${manual.reduce((n, m) => n + m.line.quantity, 0)} sản phẩm`, "Chưa nhận diện được mẫu/kích thước nên không nằm trong danh sách trên:", ...rows].join("\n");
+}
+
 export function newCallLines(lines: readonly CallLine[], sent: ReadonlyMap<string, number>): CallLine[] {
   return lines.map((line) => ({ ...line, quantity: Math.max(0, line.quantity - (sent.get(line.key) ?? 0)) })).filter((l) => l.quantity > 0);
 }

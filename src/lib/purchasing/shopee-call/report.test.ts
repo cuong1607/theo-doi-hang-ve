@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { CALL_STATUSES, readCallLines, parseCallPattern, newCallLines, formatCallReport, callMessageParts, type CallLine } from "./report.ts";
+import { CALL_STATUSES, readCallLines, parseCallPattern, newCallLines, formatCallReport, callMessageParts, splitCallPatterns, formatManualCallSection, type CallLine } from "./report.ts";
 import { FixtureProductSalesReader } from "../../channels/shopee/product-analytics/sales-reader.ts";
 
 const item = { item_id: 1, model_id: 2, item_sku: "tham_bali_to", model_sku: "tham_bali_trai_san_1m2x1m6 bacau_ 04_1m2x1m6", model_name: "Bắc Âu 04,1m2x1m6", model_quantity_purchased: 2 };
@@ -63,6 +63,20 @@ test("Cuu uses variation name and keeps old 40x40/40x60 exclusions", () => {
   assert.equal(cuu("LC_1%,40cm x 40cm"), null);
   assert.equal(cuu("LC_1%,1m2 x 1m6")!.size, "120cmx160cm");
   assert.equal(cuu("LC_1%")!.size, "Bếp Cừu");
+});
+test("hotfix 17/12: an unrecognised size is split out for a manual call and never blocks the rest", () => {
+  const bad = line({ key: "s:26121756EASCV1:9:9", orderSn: "26121756EASCV1", modelSku: "tham_bali_trai_san_1m6x2m3 nt_10_m6x2m3", modelName: "NGHỆ THUẬT 10,m6x2m3", quantity: 1 });
+  const cuu40 = line({ key: "s:C:1:1", parentSku: "tham_cuu_to", modelName: "LC_1%,40cm x 40cm", quantity: 3 });
+  const { included, manual, excluded } = splitCallPatterns([line(), bad, cuu40]);
+  assert.deepEqual(included.map((l) => [l.group, l.pattern, l.size]), [["BACAU", "04", "120cmx160cm"]]);
+  assert.deepEqual(manual.map((m) => [m.line.orderSn, m.reason]), [["26121756EASCV1", "Không nhận diện được kích thước"]]);
+  assert.equal(excluded, 3);
+  const section = formatManualCallSection(manual);
+  assert.match(section, /CẦN GỌI TAY: 1 sản phẩm/);
+  assert.match(section, /Đơn 26121756EASCV1 · tham_bali_trai_san_1m6x2m3 nt_10_m6x2m3 · NGHỆ THUẬT 10,m6x2m3 · SL 1 · Không nhận diện được kích thước/);
+  assert.equal(formatManualCallSection([]), "");
+  // Manual lines are finalized with the run, so a later slot does not report them again.
+  assert.deepEqual(newCallLines([bad], new Map([[bad.key, 1]])), []);
 });
 test("only unsent quantity is called; repeat run is empty and a quantity increase calls only delta", () => {
   const sent = new Map([["s:A:1:2", 2]]);

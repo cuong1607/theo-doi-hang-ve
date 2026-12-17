@@ -104,7 +104,7 @@ export function ShopeeCallPanel({ initialRuns, initialAutomation }: { initialRun
       {current.messages.length > 0 && <p>Tin nhắn: {current.messages.map((m) => `${m.part + 1}: ${m.status}`).join(" · ")}</p>}
       {current.status === "uncertain" && <p className="text-destructive">Có tin chưa rõ Zalo đã nhận hay chưa. Hệ thống đã dừng, không tự gửi lại và không cho tạo bản mới để tránh gọi trùng. Cần đối chiếu GMF trước khi xử lý tiếp.</p>}
       {current.error && <p className="text-destructive">Mã kiểm tra: {current.error}</p>}
-      {!!current.issues?.length && <div className="space-y-2"><p className="font-medium">Chưa gửi vì có mẫu chưa nhận diện chắc. Không tự bỏ các dòng này:</p>{current.issues.map((issue, i) => <p key={i} className="rounded border p-2">Đơn {issue.orderSn} · {issue.sku || "thiếu SKU"} · {issue.variation || "thiếu phân loại"}: {issue.reason}</p>)}</div>}
+      {!!current.issues?.length && <div className="space-y-2"><p className="font-medium">Mẫu chưa nhận diện được, đã tách khỏi danh sách tự động và ghi vào mục “CẦN GỌI TAY” trong tin gửi:</p>{current.issues.map((issue, i) => <p key={i} className="rounded border p-2">Đơn {issue.orderSn} · {issue.sku || "thiếu SKU"} · {issue.variation || "thiếu phân loại"}: {issue.reason}</p>)}</div>}
     </CardContent></Card>}
     <Card><CardHeader><CardTitle>Các lượt gần đây</CardTitle></CardHeader><CardContent className="space-y-2 text-sm">{runs.length ? runs.map((r) => <button key={r.id} className="block text-left underline" disabled={running} onClick={() => setCurrent(r)}>{new Date(r.createdAt).toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" })} · {names[r.status] ?? r.status} · {r.id.slice(0, 8)}</button>) : <p>Chưa có lượt thử.</p>}</CardContent></Card>
   </div>;

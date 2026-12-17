@@ -8,7 +8,7 @@ import { parseSalesOrderListPage } from "@/lib/channels/shopee/product-analytics
 import { getValidZaloAccessToken } from "@/lib/zalo/token";
 import { getZaloWebhookConfig } from "@/lib/zalo/webhook-handler";
 import { getSoleGmfGroup, sendGmfText, verifySoleGmfGroup } from "@/lib/zalo/gmf";
-import { CALL_STATUSES, readCallLines, parseCallPattern, newCallLines, formatCallReport, callMessageParts, hasCallVariationSku, type CallLine } from "./report";
+import { CALL_STATUSES, readCallLines, newCallLines, formatCallReport, callMessageParts, hasCallVariationSku, splitCallPatterns, formatManualCallSection, type CallLine } from "./report";
 import { CALL_SCHEDULE, callingDate, type CallSlotKey } from "./schedule";
 import { checkWarehouseStock } from "./warehouse-reader";
 import { warehouseNote, partitionCallStock, type WarehouseCheck } from "./warehouse";
@@ -71,7 +71,8 @@ export async function recentCallRuns() {
 export async function previewCallWarehouse(id: string) {
   const result = await db().from(RUNS).select("status,lines").eq("id", id).single(); assertDb(result.error);
   if (!result.data || !["ready", "sent"].includes(result.data.status)) throw new Error("call_not_prepared");
-  const lines = (result.data.lines as CallLine[]).map(parseCallPattern).filter((line) => line !== null);
+  // Manual-call lines are stored with the run but have no recognised pattern.
+  const lines = splitCallPatterns(result.data.lines as CallLine[]).included;
   const check = await checkWarehouseStock(lines, process.env.PURCHASING_WAREHOUSE_SPREADSHEET_ID);
   return { check, note: warehouseNote(check) };
 }
@@ -209,39 +210,30 @@ async function scanStep(run: Run, save: (patch: Partial<Run>) => Promise<void>) 
     for (const l of result.data ?? []) sent.set(l.line_key, l.quantity_sent);
   }
   const fresh = newCallLines([...lines.values()], sent).filter((line) => hasCallVariationSku(line.modelSku));
-  const parsed: Array<ReturnType<typeof parseCallPattern>> = [];
-  p.issues = [];
-  for (const line of fresh) {
-    try { parsed.push(parseCallPattern(line)); }
-    catch (error) {
-      p.issues.push({ orderSn: line.orderSn, sku: line.modelSku, variation: line.modelName, reason: error instanceof Error ? error.message : "Không nhận diện được mẫu" });
-      if (p.issues.length >= 20) break;
-    }
-  }
-  if (p.issues.length) {
-    await save({ progress: p, error_code: "call_pattern_review_required" });
-    throw new Error("call_pattern_review_required");
-  }
-  const included = parsed.filter((l) => l !== null);
-  p.excluded = fresh.reduce((n, line, i) => n + (parsed[i] === null ? line.quantity : 0), 0);
-  if (!included.length) { await save({ status: "empty", lines: [], progress: p, report_text: "Không có đơn/dòng hàng mới đủ điều kiện gọi hàng.", error_code: null }); return; }
-  p.warehouseCheck = await checkWarehouseStock(included, process.env.PURCHASING_WAREHOUSE_SPREADSHEET_ID);
-  const { toCall, inStock } = partitionCallStock(included, p.warehouseCheck);
-  const body = formatCallReport(toCall) || "✅ Các mẫu mới đều có sẵn trong kho; không có mẫu cần gọi thêm.";
+  // Unrecognised patterns are split out and reported for a manual call; they
+  // never block the rest of the call from being sent.
+  const { included, manual, excluded } = splitCallPatterns(fresh);
+  p.issues = manual.map(({ line, reason }) => ({ orderSn: line.orderSn, sku: line.modelSku, variation: line.modelName, reason }));
+  p.excluded = excluded;
+  if (!included.length && !manual.length) { await save({ status: "empty", lines: [], progress: p, report_text: "Không có đơn/dòng hàng mới đủ điều kiện gọi hàng.", error_code: null }); return; }
+  p.warehouseCheck = included.length ? await checkWarehouseStock(included, process.env.PURCHASING_WAREHOUSE_SPREADSHEET_ID) : undefined;
+  const { toCall, inStock } = p.warehouseCheck ? partitionCallStock(included, p.warehouseCheck) : { toCall: [], inStock: [] };
+  const body = formatCallReport(toCall) || (included.length ? "✅ Các mẫu mới đều có sẵn trong kho; không có mẫu cần gọi thêm." : "Không có mẫu nhận diện được để gọi tự động.");
+  const manualSection = formatManualCallSection(manual);
   const scheduleLabel = run.schedule_slot ? CALL_SCHEDULE.find((s) => s.key === run.schedule_slot)!.time : "Thủ công";
   const scopeLabel = run.schedule_slot === "0620" ? "Tổng hợp đầu ngày; các lượt sau chỉ gọi phần bổ sung." : "Chỉ số lượng chưa gọi trong ngày gọi hàng này.";
   const cuuNote = run.target_skus.includes("tham_cuu_to") ? `Đã loại Cừu 40×40 và 40×60: ${p.excluded} sản phẩm.\n` : "";
   const callText = `📅 ${new Date().toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" })}\nLượt: ${scheduleLabel} · Ngày gọi: ${run.call_date}\nNguồn: 5 shop · Chưa xử lý / Đã xử lý\n${scopeLabel}\n\n${body}\n\nCần gọi: ${toCall.reduce((n, l) => n + l.quantity, 0)} sản phẩm · ${new Set(toCall.map((l) => `${l.shopId}:${l.orderSn}`)).size} đơn\nĐã trừ theo kho: ${inStock.reduce((n, l) => n + l.quantity, 0)} sản phẩm (xem phần kho bên dưới).\n${cuuNote}Mã bản gọi: ${run.id.slice(0, 8)} · Quét ${p.horizonDays} ngày gần nhất.`;
-  const report = `${callText}\n\n━━━━━━━━━━━━━━\n\n${warehouseNote(p.warehouseCheck)}`;
+  const report = [callText, manualSection, p.warehouseCheck ? warehouseNote(p.warehouseCheck) : ""].filter(Boolean).join("\n\n━━━━━━━━━━━━━━\n\n");
   const parts = callMessageParts(report);
   // Only undelivered drafts may be replaced. The run is still verifying and
   // cannot be sent until all new parts have been written.
   const removed = await db().from(MESSAGES).delete().eq("run_id", run.id).in("status", ["pending", "failed"]); assertDb(removed.error);
   const inserted = await db().from(MESSAGES).upsert(parts.map((text, part) => ({ run_id: run.id, part, text, status: "pending" })), { onConflict: "run_id,part" }); assertDb(inserted.error);
   p.preparedAt = new Date().toISOString();
-  // Finalize every processed line, including stocked lines, so later slots do
-  // not call them again if the sheet changes. Keep the warehouse snapshot too.
-  await save({ status: "ready", lines: included, report_text: report, progress: p, error_code: null });
+  // Finalize every processed line, including stocked and manual-call lines, so
+  // later slots do not call/report them again. Keep the warehouse snapshot too.
+  await save({ status: "ready", lines: [...included, ...manual.map((m) => m.line)], report_text: report, progress: p, error_code: null });
 }
 
 async function sendStep(run: Run, leaseId: string, save: (patch: Partial<Run>) => Promise<void>) {
