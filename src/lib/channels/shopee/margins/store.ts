@@ -115,6 +115,27 @@ export async function loadFeeOverview(db: SupabaseClient, shopIds: string[]): Pr
   };
 }
 
+/** null = no cost price at all. */
+export type CostSource = "accounting" | "manual" | "salework" | null;
+
+export interface CostCoverage {
+  sources: Array<{ source: CostSource; skus: number; value: number }>;
+  /** SKUs sold without an accounting price (at most 200): no product with that SKU, two of them, or no receipt / VAT yet. */
+  unmatched: Array<MissingCost & { source: CostSource; unitCost: number | null; reason: "not_found" | "duplicate" | "no_price" }>;
+}
+
+/** FEES-3: where the cost prices of the last 30 days' sales come from. Accounting is only read (migration 00094). */
+export async function loadCostCoverage(db: SupabaseClient, shopIds: string[]): Promise<CostCoverage> {
+  if (!shopIds.length) return { sources: [], unmatched: [] };
+  const { data, error } = await db.rpc("shopee_cost_coverage", { p_shop_ids: shopIds });
+  if (error) throw new Error(`shopee_cost_coverage: ${error.message}`);
+  const c = data as CostCoverage;
+  return {
+    sources: c.sources.map((s) => ({ source: s.source, skus: Number(s.skus), value: Number(s.value) })),
+    unmatched: c.unmatched.map((u) => ({ ...u, orders: Number(u.orders), value: Number(u.value), unitCost: u.unitCost === null ? null : Number(u.unitCost) })),
+  };
+}
+
 export async function setFeeSync(db: SupabaseClient, shopId: string, enabled: boolean, userId: string): Promise<void> {
   const { error } = await db.from("shopee_fee_sync_settings").upsert({ shop_id: shopId, enabled, updated_by: userId, updated_at: new Date().toISOString() }, { onConflict: "shop_id" });
   if (error) throw new Error(`shopee_fee_sync_settings: ${error.message}`);

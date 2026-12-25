@@ -9,7 +9,7 @@ import { parseAdsFilters } from "@/lib/channels/shopee/ads/filters";
 import { DEFAULT_RULES_CONFIG } from "@/lib/channels/shopee/ads/rules";
 import { businessReport, OTHER_COST_DAYS, shareOf, type BusinessReport, type OperatingCost, type OtherCostRates } from "@/lib/channels/shopee/margins/business";
 import { marginOf, OTHER_BASE_LABEL, type OtherRate } from "@/lib/channels/shopee/margins/margin";
-import { loadBusinessDays, loadFeeOverview, loadLatestMargins, loadOperatingCosts, loadOtherCostPct, loadOtherCostRates, type FeeOverview, type FeeShopStatus, type StoredShopMargins } from "@/lib/channels/shopee/margins/store";
+import { loadBusinessDays, loadCostCoverage, loadFeeOverview, loadLatestMargins, loadOperatingCosts, loadOtherCostPct, loadOtherCostRates, type CostCoverage, type CostSource, type FeeOverview, type FeeShopStatus, type MissingCost, type StoredShopMargins } from "@/lib/channels/shopee/margins/store";
 import { getShopeeFlags } from "@/lib/feature-flags";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { formatCurrency, formatDate, formatDateTime } from "@/lib/ui/format";
@@ -94,6 +94,14 @@ export default async function ShopeeMarginsPage({ searchParams }: { searchParams
     otherCosts = await loadOperatingCosts(db);
     revenuePct = await loadOtherCostPct(db);
   }
+  let coverage: CostCoverage | null = null;
+  if (tab === "costs" && fees) {
+    try {
+      coverage = await loadCostCoverage(db, shops.map((s) => s.id));
+    } catch (e) {
+      console.warn(JSON.stringify({ source: "shopee-margins", event: "cost_coverage_unavailable", message: e instanceof Error ? e.message.slice(0, 200) : null }));
+    }
+  }
   // the break-even ROAS of the other tabs carries the other costs
   const other = tab !== "overview" && fees ? await loadOtherCostRates(db, shops.map((s) => s.id)) : null;
   const otherRate = (id: string) => other?.rates.get(id);
@@ -155,21 +163,17 @@ export default async function ShopeeMarginsPage({ searchParams }: { searchParams
         </AdsSection>
       ) : null}
 
+      {tab === "costs" && fees ? <Costs coverage={coverage} missing={fees.missing} /> : null}
       {tab === "costs" ? (
-      <AdsSection title="Giá vốn theo mã hàng" description={`Shopee không có giá vốn, nên cần nạp một lần từ file Salework. Mã hàng trùng nhau dùng chung cho mọi shop.${fees ? ` Đã có giá vốn của ${fees.skuCount.toLocaleString("vi-VN")} mã.` : ""}`}>
-        <div className="space-y-4">
-          <p className="text-sm text-muted-foreground">Salework Tài chính → Báo cáo kết quả kinh doanh → tab Đơn hàng → Xuất excel. Nên lấy 30 ngày, kết thúc cách đây khoảng 2 tuần.</p>
-          <MarginUpload shops={shops} otherRates={Object.fromEntries(other?.rates ?? [])} />
-          {fees?.missing.length ? (
-            <details data-slot="missing-costs" open={fees.missing.length <= 10}>
-              <summary className="cursor-pointer text-sm font-medium">Mã hàng chưa có giá vốn ({fees.missing.length.toLocaleString("vi-VN")})</summary>
-              <div className="mt-2">
-                <MissingCosts items={fees.missing} />
-              </div>
-            </details>
-          ) : null}
-        </div>
-      </AdsSection>
+        <AdsSection title="File Salework (không bắt buộc)" description="Dùng cho shop chưa tự lấy phí từ Shopee, và cho mã hàng mà Kế toán chưa có giá vốn.">
+          <details data-slot="salework-file">
+            <summary className="cursor-pointer text-sm font-medium">Tải file lên</summary>
+            <div className="mt-3 space-y-4">
+              <p className="text-sm text-muted-foreground">Salework Tài chính → Báo cáo kết quả kinh doanh → tab Đơn hàng → Xuất excel. Nên lấy 30 ngày, kết thúc cách đây khoảng 2 tuần.</p>
+              <MarginUpload shops={shops} otherRates={Object.fromEntries(other?.rates ?? [])} />
+            </div>
+          </details>
+        </AdsSection>
       ) : null}
 
       {tab === "other" && fees ? (
@@ -235,6 +239,73 @@ export default async function ShopeeMarginsPage({ searchParams }: { searchParams
         </AdsSection>
       ) : null}
     </div>
+  );
+}
+
+const SOURCES: Array<{ source: CostSource; label: string }> = [
+  { source: "accounting", label: "Kế toán" },
+  { source: "manual", label: "Nhập tay ở đây" },
+  { source: "salework", label: "File Salework" },
+  { source: null, label: "Chưa có giá vốn" },
+];
+
+/** FEES-3: cost prices read from accounting; this page never changes them. */
+function Costs({ coverage, missing }: { coverage: CostCoverage | null; missing: MissingCost[] }) {
+  const items = coverage?.unmatched ?? missing;
+  const total = coverage?.sources.reduce((a, s) => a + s.value, 0) ?? 0;
+  const none = items.filter((i) => !("source" in i) || i.source === null).length;
+  return (
+    <AdsSection
+      title="Giá vốn lấy từ Kế toán"
+      description={
+        <>
+          Lấy theo lần nhập hàng gần nhất, đã gồm VAT nếu có, giống trang{" "}
+          <Link href="/inventory/costs" className={link}>
+            Giá vốn sản phẩm
+          </Link>
+          . Trang này chỉ đọc, không sửa phiếu nhập hay công nợ.
+        </>
+      }
+    >
+      <div className="space-y-4">
+        {!coverage ? <Callout tone="warning">Chưa lấy được giá vốn từ Kế toán. Cơ sở dữ liệu có thể chưa chạy bản cập nhật 00094.</Callout> : null}
+        {coverage && total > 0 ? (
+          <Table data-slot="cost-sources">
+            <TableHeader>
+              <TableRow>
+                <TableHead>Nguồn giá vốn</TableHead>
+                <TableHead className="text-right">Mã hàng đã bán 30 ngày</TableHead>
+                <TableHead className="text-right">Phần giá trị bán</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {SOURCES.map(({ source, label }) => {
+                const s = coverage.sources.find((x) => x.source === source);
+                return (
+                  <TableRow key={label}>
+                    <TableCell>{label}</TableCell>
+                    <TableCell className="text-right tabular-nums">{(s?.skus ?? 0).toLocaleString("vi-VN")}</TableCell>
+                    <TableCell className="text-right tabular-nums">{percent((s?.value ?? 0) / total)}</TableCell>
+                  </TableRow>
+                );
+              })}
+            </TableBody>
+          </Table>
+        ) : null}
+        {coverage && !total ? <p className="text-sm text-muted-foreground">Chưa có đơn hàng nào trong 30 ngày qua.</p> : null}
+        {items.length ? (
+          <details data-slot="missing-costs" open={none > 0 && items.length <= 10}>
+            <summary className="cursor-pointer text-sm font-medium">
+              {coverage ? "Mã hàng không lấy được giá từ Kế toán" : "Mã hàng chưa có giá vốn"} ({items.length >= 200 ? "200 mã bán nhiều nhất" : items.length.toLocaleString("vi-VN")})
+            </summary>
+            <div className="mt-2 space-y-2">
+              <p className="text-sm text-muted-foreground">Giá nhập ở đây chỉ dùng cho trang này, không ghi sang Kế toán. Khi Kế toán có giá của mã đó, hệ thống tự dùng giá Kế toán.</p>
+              <MissingCosts items={items} />
+            </div>
+          </details>
+        ) : null}
+      </div>
+    </AdsSection>
   );
 }
 

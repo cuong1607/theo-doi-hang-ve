@@ -41,9 +41,18 @@ thất thu không bao giờ thấp hơn tỉ lệ trong file Salework (nếu fil
 
 ## Giá vốn
 
-Shopee không có giá vốn. Bảng `shopee_sku_costs` giữ giá theo mã hàng, dùng chung mọi shop:
+Shopee không có giá vốn, nên lấy từ Kế toán (FEES-3, migration 00094). **Chỉ đọc:** migration chỉ thêm view và hàm
+SELECT, không thêm trigger, không ghi vào phiếu nhập, hóa đơn, công nợ, sản phẩm hay sổ giá vốn.
 
-- tải file Đơn hàng Salework một lần: lấy giá gần nhất của từng mã, và mã Salework của từng phân loại;
+- `accounting_product_costs`: giá vốn hiện tại theo lần nhập gần nhất, cùng quy tắc VAT với trang Giá vốn sản phẩm
+  (`src/lib/inventory-cost/purchase-cost.ts`; sửa một nơi thì phải sửa cả hai). Combo = tổng thành phần, thiếu giá một thành phần thì coi là chưa có.
+- Khớp với đơn Shopee theo thứ tự: phân loại đã nối tay, mã hàng trùng nhau (không phân biệt hoa thường), phân loại đã nối tự động, mã theo
+  bảng của Salework. Mã trùng hai sản phẩm thì không đoán.
+- Tab Giá vốn (`shopee_cost_coverage`) cho biết phần lấy từ Kế toán và các mã chưa lấy được, kèm lý do.
+
+Mã nào Kế toán chưa có giá thì mới dùng bảng `shopee_sku_costs`, theo mã hàng, dùng chung mọi shop:
+
+- không bắt buộc: tải file Đơn hàng Salework một lần: lấy giá gần nhất của từng mã, và mã Salework của từng phân loại;
 - mã chưa có giá hiện ở `/shopee/margins` để nhập tay. Giá nhập tay không bị file ghi đè.
 
 ## Trang "Kết quả kinh doanh" (`/shopee/margins`, FEES-2)

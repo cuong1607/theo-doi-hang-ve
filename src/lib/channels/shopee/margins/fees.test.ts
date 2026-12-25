@@ -15,6 +15,7 @@ import { feeLinesOf, minimalPayout, minimalPayouts, orderDateOf, parseReleasedOr
 import { assertFeeReadRequest, FEE_READ_ENDPOINTS, isRefusedRequest, type FeeReader } from "./fee-reader.ts";
 import { dueFeeSlot, OrderFeesReadRunner, runFeeSchedulerTick } from "./fee-sync.ts";
 import { readSaleworkCosts } from "./salework-orders.ts";
+import { loadCostCoverage } from "./store.ts";
 
 const sample = (name: string) => {
   const j = JSON.parse(readFileSync(new URL(`../../../../../tests/fixtures/shopee/escrow/realvn_${name}.json`, import.meta.url), "utf8"));
@@ -196,4 +197,18 @@ test("cost list: the newest price, SKUs only sold with others, and the variation
   const { costs, models } = readSaleworkCosts([head, ...old, ...recent, one(200, "06/12/2026", 92_000), more("Coc", null)]);
   assert.deepEqual(costs, [{ sku: "ga-1", unitCost: 45_000 }, { sku: "coc", unitCost: 2_000 }]);
   assert.deepEqual(models, [{ itemId: "1", modelId: "11", sku: "ga-1" }, { itemId: "2", modelId: "0", sku: "coc" }]);
+});
+
+test("accounting costs are only read: migration 00094 changes nothing outside the Shopee pages", () => {
+  const sql = readFileSync(new URL("../../../../../supabase/migrations/00094_shopee_accounting_costs.sql", import.meta.url), "utf8").replace(/--.*$/gm, "");
+  assert.doesNotMatch(sql, /\b(INSERT|UPDATE|DELETE|TRUNCATE|DROP|TRIGGER|ALTER|LOCK)\b/i);
+  const created = [...sql.matchAll(/CREATE (?:OR REPLACE )?(\w+) public\.(\w+)/g)].map((m) => `${m[1]} ${m[2]}`);
+  assert.deepEqual(created, ["VIEW accounting_product_costs", "VIEW shopee_accounting_costs", "VIEW shopee_costed_fee_lines", "VIEW shopee_costed_sales_lines", "FUNCTION shopee_business_days", "FUNCTION shopee_cost_coverage"]);
+});
+
+test("cost coverage: numbers arrive as numbers, an unknown price stays null", async () => {
+  const db = { rpc: async () => ({ data: { sources: [{ source: "accounting", skus: 3, value: "900.00" }, { source: null, skus: 1, value: "100.00" }], unmatched: [{ sku: "x", name: null, orders: 2, value: "100.00", source: null, unitCost: null, reason: "not_found" }] }, error: null }) } as unknown as SupabaseClient;
+  const c = await loadCostCoverage(db, ["s"]);
+  assert.deepEqual(c.sources.map((s) => s.value), [900, 100]);
+  assert.deepEqual([c.unmatched[0].value, c.unmatched[0].unitCost, c.unmatched[0].source], [100, null, null]);
 });
