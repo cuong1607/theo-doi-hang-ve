@@ -13,7 +13,7 @@ import { Package } from "lucide-react";
 import { cn } from "cn";
 import { adsThumbnailSources } from "@/lib/channels/shopee/ads/mapper";
 
-export function AdsProductThumb({ src, thumbSrc, alt, size = "sm", className }: { src?: string | null; thumbSrc?: string | null; alt: string; size?: "sm" | "lg"; className?: string }) {
+export function AdsProductThumb({ src, thumbSrc, alt, size = "sm", className }: { src?: string | null; thumbSrc?: string | null; alt: string; size?: "sm" | "lg" | "xl"; className?: string }) {
   const sources = adsThumbnailSources(thumbSrc, src);
   const chain = sources.join(" ");
   const [attempt, setAttempt] = useState({ chain, index: 0 });
@@ -27,8 +27,8 @@ export function AdsProductThumb({ src, thumbSrc, alt, size = "sm", className }: 
     const el = img.current;
     if (el && el.complete && el.naturalWidth === 0) setAttempt({ chain, index: index + 1 });
   }, [chain, index]);
-  const box = size === "lg" ? "size-12" : "size-9";
-  const px = size === "lg" ? 48 : 36;
+  const box = size === "xl" ? "size-14" : size === "lg" ? "size-12" : "size-9";
+  const px = size === "xl" ? 56 : size === "lg" ? 48 : 36;
   return (
     <span
       data-slot="ads-product-thumb"
@@ -40,7 +40,7 @@ export function AdsProductThumb({ src, thumbSrc, alt, size = "sm", className }: 
         // eslint-disable-next-line @next/next/no-img-element -- fixed-size CDN thumbnail, see header
         <img key={current} ref={img} src={current} alt={alt} loading="lazy" decoding="async" referrerPolicy="no-referrer" width={px} height={px} onError={fail} className="size-full object-cover" />
       ) : (
-        <Package aria-hidden="true" className={cn("text-ads-accent", size === "lg" ? "size-5" : "size-4")} />
+        <Package aria-hidden="true" className={cn("text-ads-accent", size === "sm" ? "size-4" : "size-5")} />
       )}
     </span>
   );

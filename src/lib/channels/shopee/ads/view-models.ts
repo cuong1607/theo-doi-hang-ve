@@ -37,6 +37,8 @@ export interface AdsTotals {
   directOrders: number;
   clicks: number;
   impressions: number;
+  /** Units sold, BROAD attribution (Shopee broad_item_sold) — "Sản phẩm đã bán". */
+  itemsSold: number;
 }
 
 /** Totals + ratios derived from the totals (ratio-of-sums; null when the denominator is 0 → "—"). */
@@ -121,20 +123,75 @@ export interface AdsCampaignRow {
   /** Budget available over the period (dailyBudget × active days). */
   periodBudget: number | null;
   metrics: AdsMetricValues;
+  /** Same campaign over the previous period; null / absent = not comparable ("Hôm nay": a partial day is never compared with a full one). */
+  previous?: AdsMetricValues | null;
+  /** Today vs the same hours of yesterday; null / absent = no hourly rows today. */
+  sameHours?: AdsSameHours | null;
+  /** MARGIN-1: margin of the advertised products (admins only); null / absent = no uploaded numbers for them. */
+  margin?: AdsCampaignMargin | null;
+  /** Scheduled end (ISO); null = no end date; absent = not known (fixture). */
+  endAt?: string | null;
   /** Spend / revenue per bucket, for the expanded row mini trend. */
   trend: Array<{ label: string; spend: number; revenue: number }>;
   topProducts: AdsAdvertisedProduct[];
 }
 
-export type AdsInsightTone = "success" | "warning" | "danger" | "info";
+/** MARGIN-1: from the uploaded sales file, weighted by what each product sold. */
+export interface AdsCampaignMargin {
+  /** Share of the selling value left before ads. */
+  marginPct: number;
+  /** Lost orders (failed delivery, returns) ÷ orders; already inside adsMarginPct and breakEvenRoas. */
+  lostPct: number;
+  /** Share of the ads revenue left before the ads spend. */
+  adsMarginPct: number;
+  /** null = no margin before ads: no ROAS breaks even. */
+  breakEvenRoas: number | null;
+  orders: number;
+  /** Enough orders, complete costs and every advertised product known: may drive alerts. */
+  reliable: boolean;
+  /** Why it is not reliable, for the detail view. */
+  note: string | null;
+  from: string;
+  to: string;
+}
 
-export interface AdsInsight {
-  id: string;
-  tone: AdsInsightTone;
+/** ADS-ALERTS-1: today vs yesterday for ONE campaign (hourly rows). */
+export interface AdsSameHours {
+  /** The running hour (shop time). */
+  currentHour: number;
+  /** Spend reported today, the running hour included. */
+  todaySpend: number;
+  /** 00h … throughHour of both days; null = an hour is missing on either day (never compared). */
+  compare: { throughHour: number; today: AdsMetricValues; yesterday: AdsMetricValues } | null;
+}
+
+export type AdsAlertSeverity = "danger" | "warning" | "info";
+export type AdsAlertRule = "no_order" | "below_break_even" | "below_target" | "roas_down" | "cpc_up" | "today_no_order" | "today_roas_down" | "today_traffic_drop" | "today_budget" | "room_to_grow";
+
+export interface AdsAlertSignal {
+  rule: AdsAlertRule;
+  scope: "period" | "today";
+  severity: AdsAlertSeverity;
   title: string;
-  description: string;
-  /** Optional campaign the insight is about (links to the table search). */
-  campaignName?: string;
+  /** The numbers behind it. */
+  detail: string;
+  /** What to look at (advisory text, never an action). */
+  suggestion: string;
+}
+
+/** One running campaign to look at (alerts.ts). */
+export interface AdsAlert {
+  campaignId: string;
+  campaignName: string;
+  /** Advertised product name when known, else the campaign name. */
+  displayName: string;
+  shopName: string;
+  imageUrl: string | null;
+  thumbnailUrl: string | null;
+  severity: AdsAlertSeverity;
+  signals: AdsAlertSignal[];
+  /** Spend of the selected period. */
+  spend: number;
 }
 
 /** stale = real data older than its freshness target (SHOPEE-ADS-2: shop > 25 min, campaigns > 35 min, metadata > 8 h). */
@@ -220,7 +277,12 @@ export interface AdsDashboardData {
   campaigns: AdsCampaignRow[];
   /** Campaign count per status under the OTHER filters (status chips). */
   statusCounts: Record<AdsCampaignStatus | "all", number>;
-  insights: AdsInsight[];
+  /** Running campaigns of the selected shop(s) to look at — independent of the table's status / type filters. */
+  alerts: AdsAlert[];
+  /** Hourly rows per campaign: ok / none yet today / not readable (e.g. code deployed before migration 00090). */
+  campaignHours: "ok" | "empty" | "unavailable";
+  /** MARGIN-1: absent = not shown to this viewer; "empty" = no file uploaded yet for the selected shops. */
+  margins?: "ok" | "empty" | "unavailable";
   sync: AdsSyncStatus;
   /** Real data only (ADS-3A.1): "Hôm nay theo giờ". Undefined in fixture mode. */
   intraday?: AdsIntradayData;

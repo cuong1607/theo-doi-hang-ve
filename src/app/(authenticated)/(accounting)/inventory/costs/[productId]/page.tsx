@@ -3,9 +3,9 @@ import { notFound } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
 
 import { requirePermission } from "@/lib/auth/session";
-import { hasPermission } from "@/lib/auth/permissions";
-import { getLedgerSourceLinks, getProductCostLedger, getProductCostState } from "@/lib/inventory-cost/queries";
+import { getLatestPurchaseCosts, getLedgerSourceLinks, getProductCostLedger, getProductCostState } from "@/lib/inventory-cost/queries";
 import { COST_BASIS_LABELS, COST_EVENT_LABELS } from "@/lib/inventory-cost/types";
+import { formatCurrency, formatDate } from "@/lib/ui/format";
 import { Callout } from "@/components/patterns/callout";
 import { EmptyState } from "@/components/patterns/empty-state";
 import { MetricCard } from "@/components/patterns/metric-card";
@@ -14,7 +14,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 
 import { fmtDate, formatDecimal } from "../../../shopee/shared";
-import { RebuildCostButton } from "../rebuild-button";
+import { costBasisText } from "../cost-value";
 
 export const dynamic = "force-dynamic";
 
@@ -29,13 +29,13 @@ const SOURCE_LABELS: Record<string, string> = {
 };
 
 export default async function ProductCostDetailPage({ params }: { params: Promise<{ productId: string }> }) {
-  const auth = await requirePermission("cost:view");
-  const canManage = hasPermission(auth.profile.role, "cost:manage");
+  await requirePermission("cost:view");
   const { productId } = await params;
   if (!UUID.test(productId)) notFound();
   const product = await getProductCostState(productId);
   if (!product) notFound();
-  const { rows, total } = await getProductCostLedger(productId);
+  const [{ rows, total }, costs] = await Promise.all([getProductCostLedger(productId), getLatestPurchaseCosts([productId])]);
+  const cost = costs.get(productId);
   const links = await getLedgerSourceLinks(rows);
 
   return (
@@ -51,39 +51,21 @@ export default async function ProductCostDetailPage({ params }: { params: Promis
             {product.supplierName ? ` · ${product.supplierName}` : ""}
           </span>
         }
-        actions={canManage ? <RebuildCostButton productId={productId} /> : undefined}
       />
 
-      {product.negativeQuantity && (
-        <Callout tone="warning">Tồn kho giá vốn đang âm. Có thể dữ liệu nhập hàng lịch sử chưa đầy đủ hoặc đơn bán đã được ghi nhận trước hàng nhập.</Callout>
-      )}
-      {product.vatPending && (
-        <Callout tone="warning" title="Giá vốn bình quân đang chờ VAT.">
-          Tồn hiện tại có hàng nhập từ NCC công ty chưa được lập hóa đơn (chưa biết VAT) — giá vốn bình quân tạm chưa xác định, đơn bán trong thời gian này để &quot;COGS chưa
-          tính&quot;. Khi lập hóa đơn &quot;từ hàng đã nhận&quot; cho ngày hàng về đó, hệ thống tự tính lại và điền COGS cho các đơn đang chờ.
-        </Callout>
-      )}
-      {product.costProvisional && (
-        <Callout tone="warning" title="Giá vốn bình quân đang tạm tính.">
-          Tồn hiện tại có hàng nhập từ NCC công ty chưa được lập hóa đơn — giá nhập đang tính theo VAT mặc định. Đơn bán trong thời gian này có COGS &quot;Tạm tính&quot;. Khi lập
-          hóa đơn &quot;từ hàng đã nhận&quot; cho ngày hàng về đó, giá vốn và COGS của các đơn tạm tính tự cập nhật theo VAT thật của hóa đơn.
-        </Callout>
-      )}
-      {product.needsRebuild && (
-        <Callout tone="danger" title="Lần tự tính giá vốn gần nhất bị lỗi.">
-          ({product.lastError ?? "không rõ"}). Phiếu nhập vẫn được lưu — admin hãy bấm &quot;Dựng lại sổ giá vốn (sửa lỗi)&quot;.
-        </Callout>
-      )}
+      <Callout tone="info">
+        Giá vốn hiện tại đọc thẳng từ phiếu nhập gần nhất. Sổ giá vốn bên dưới là lịch sử cũ, đã ngừng tự cập nhật nên có thể thiếu các lần nhập và bán gần đây.
+      </Callout>
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-        <MetricCard label="SL tính giá vốn" value={product.hasHistory ? formatDecimal(product.quantityOnHand) : "—"} tone={product.negativeQuantity ? "warning" : "neutral"} />
         <MetricCard
-          label="Giá vốn bình quân"
-          value={product.movingAverageCost === null ? (product.vatPending ? "Chờ VAT" : "Chưa có") : formatDecimal(product.movingAverageCost, " ₫")}
-          tone={product.vatPending || product.costProvisional ? "warning" : "neutral"}
-          hint={product.costProvisional ? "Tạm tính — có hàng chưa có hóa đơn (VAT mặc định)" : "gồm VAT đầu vào khi áp dụng"}
+          label="Giá vốn hiện tại"
+          value={!cost ? "Chưa có phiếu nhập" : cost.unitCost === null ? "Chờ VAT" : formatCurrency(Math.round(cost.unitCost))}
+          tone={cost && (cost.basis === "provisional_vat" || cost.basis === "vat_pending") ? "warning" : "neutral"}
+          hint={cost ? costBasisText(cost) : undefined}
         />
-        <MetricCard label="Giá trị tồn theo giá vốn" value={product.hasHistory && product.movingAverageCost !== null ? formatDecimal(product.inventoryValue, " ₫") : "—"} />
+        <MetricCard label="Lần nhập gần nhất" value={cost ? formatDate(cost.receiptDate) : "—"} hint={cost ? `${cost.receiptNo} · giá nhập ${formatCurrency(cost.unitPrice)}` : undefined} />
+        <MetricCard label="Bình quân sổ cũ" value={formatCurrency(product.movingAverageCost)} hint={product.lastEventTime ? `Ghi lần cuối ${formatDate(product.lastEventTime)}` : undefined} />
       </div>
 
       <Card>
@@ -182,9 +164,7 @@ export default async function ProductCostDetailPage({ params }: { params: Promis
         </CardContent>
       </Card>
       <Callout tone="neutral">
-        Đơn giá vốn của hàng nhập từ NCC công ty = giá nhập (chưa VAT) × (1 + VAT% của hóa đơn NCC đã lập cho ngày hàng về đó); chưa có hóa đơn thì tạm tính theo VAT mặc định
-        và tự đúng lại khi lập hóa đơn. NCC hộ kinh doanh: giá nhập, không cộng VAT. Sổ giá vốn là bản dựng lại hiện tại; COGS đã chốt của đơn hàng cũ chỉ thay đổi khi admin
-        điều chỉnh có chủ đích — riêng COGS &quot;tạm tính&quot; tự cập nhật theo VAT thật khi hóa đơn được lập.
+        NCC công ty: giá nhập × (1 + VAT của hóa đơn lập cho ngày hàng về); chưa có hóa đơn thì tạm tính theo VAT mặc định. NCC hộ kinh doanh: giá nhập, không cộng VAT.
       </Callout>
     </PageContainer>
   );

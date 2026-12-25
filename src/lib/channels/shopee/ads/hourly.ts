@@ -17,7 +17,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { addTotals, deriveMetrics, ZERO_TOTALS } from "./metrics.ts";
-import type { AdsHourlyReconciliationStatus, AdsIntradayData, AdsIntradayHour, AdsTotals } from "./view-models.ts";
+import type { AdsHourlyReconciliationStatus, AdsIntradayData, AdsIntradayHour, AdsSameHours, AdsTotals } from "./view-models.ts";
 
 type Num = number | string | null;
 const n = (v: Num | undefined): number => (v === null || v === undefined ? 0 : Number(v));
@@ -137,6 +137,7 @@ export interface AdsShopHourlyRow {
   broad_order: Num;
   direct_gmv: Num;
   broad_gmv: Num;
+  broad_item_sold?: Num;
   shops_with_data: number;
 }
 
@@ -156,6 +157,7 @@ const totalsOfHour = (r: AdsShopHourlyRow): AdsTotals => ({
   directOrders: n(r.direct_order),
   clicks: n(r.clicks),
   impressions: n(r.impression),
+  itemsSold: n(r.broad_item_sold),
 });
 
 export const hourLabel = (h: number) => `${String(h).padStart(2, "0")}h`;
@@ -250,6 +252,51 @@ export function buildAdsIntraday(input: AdsIntradayInput): AdsIntradayData {
     shops: { selected: input.shops.selected, enabled: input.shops.enabled, withData: Math.max(0, ...[...todayRows.values()].map((r) => Number(r.shops_with_data))) },
     reconciliation: worst ? { date: worst.date, status: worst.status, reasons: worst.reasons } : null,
   };
+}
+
+// ------------------------------------------------------------------ same hours per campaign (ADS-ALERTS-1)
+
+/** One row of ads_dashboard_campaign_same_hours (migration 00090). t_* = today, y_* = yesterday, both below cutoff_hour. */
+export interface AdsCampaignSameHoursRow {
+  campaign_id: string;
+  cutoff_hour: number;
+  today_hours: number;
+  yesterday_hours: number;
+  today_expense: Num;
+  t_expense: Num;
+  t_impression: Num;
+  t_clicks: Num;
+  t_direct_order: Num;
+  t_broad_order: Num;
+  t_direct_gmv: Num;
+  t_broad_gmv: Num;
+  t_broad_item_sold: Num;
+  y_expense: Num;
+  y_impression: Num;
+  y_clicks: Num;
+  y_direct_order: Num;
+  y_broad_order: Num;
+  y_direct_gmv: Num;
+  y_broad_gmv: Num;
+  y_broad_item_sold: Num;
+}
+
+/** Compared only when BOTH days have every hour below the cutoff: a missing hour is unknown, not 0. */
+export function mapCampaignSameHours(r: AdsCampaignSameHoursRow, currentHour: number): AdsSameHours {
+  const cutoff = Number(r.cutoff_hour);
+  const side = (p: "t" | "y") =>
+    deriveMetrics({
+      spend: n(r[`${p}_expense`]),
+      revenue: n(r[`${p}_broad_gmv`]),
+      orders: n(r[`${p}_broad_order`]),
+      directRevenue: n(r[`${p}_direct_gmv`]),
+      directOrders: n(r[`${p}_direct_order`]),
+      clicks: n(r[`${p}_clicks`]),
+      impressions: n(r[`${p}_impression`]),
+      itemsSold: n(r[`${p}_broad_item_sold`]),
+    });
+  const complete = cutoff > 0 && Number(r.today_hours) === cutoff && Number(r.yesterday_hours) === cutoff;
+  return { currentHour, todaySpend: n(r.today_expense), compare: complete ? { throughHour: cutoff - 1, today: side("t"), yesterday: side("y") } : null };
 }
 
 /** Placeholder when the hourly tables could not be read (e.g. code deployed before the migration). */

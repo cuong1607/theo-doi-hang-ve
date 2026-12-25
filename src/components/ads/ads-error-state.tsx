@@ -13,8 +13,8 @@ export function AdsErrorState({ title = "Không tải được dữ liệu quả
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   return (
-    <div role="alert" data-slot="ads-error-state" className={cn("animate-ads-pop flex flex-col items-center gap-2 rounded-2xl border border-destructive/20 bg-danger-soft/40 px-4 py-12 text-center", className)}>
-      <div className="mb-1 flex size-12 items-center justify-center rounded-2xl bg-danger-soft">
+    <div role="alert" data-slot="ads-error-state" className={cn("animate-ads-pop flex flex-col items-center gap-2 rounded-md border border-destructive/20 bg-danger-soft/40 px-4 py-12 text-center", className)}>
+      <div className="mb-1 flex size-12 items-center justify-center rounded-md bg-danger-soft">
         <CloudOff aria-hidden="true" className="size-5 text-danger-text" />
       </div>
       <p className="font-medium">{title}</p>

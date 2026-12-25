@@ -8,34 +8,35 @@ export function AdsSkeletonBlock({ className }: { className?: string }) {
   return <div aria-hidden="true" className={cn("ads-shimmer rounded-lg", className)} />;
 }
 
-/** Whole dashboard placeholder — same grid as the real page (no jump on arrival). */
+/** Whole dashboard placeholder — same blocks as the real page (no jump on arrival). */
 export function AdsDashboardSkeleton() {
   return (
-    <div data-ads-root className="space-y-5" role="status" aria-live="polite" aria-busy="true">
+    <div data-ads-root className="ads-canvas space-y-4" role="status" aria-live="polite" aria-busy="true">
       <span className="sr-only">Đang tải dữ liệu quảng cáo…</span>
-      <div className="ads-gradient-hero rounded-2xl border border-ads-border p-5 sm:p-6">
-        <div className="flex items-start gap-3.5">
-          <AdsSkeletonBlock className="size-11 rounded-xl" />
-          <div className="flex-1 space-y-2">
-            <AdsSkeletonBlock className="h-7 w-56" />
-            <AdsSkeletonBlock className="h-4 w-[min(26rem,70vw)]" />
-            <AdsSkeletonBlock className="h-6 w-40 rounded-full" />
-          </div>
-        </div>
-        <AdsSkeletonBlock className="mt-6 h-5 w-72" />
+      <div className="flex flex-wrap items-center justify-between gap-4 rounded-md bg-card p-4 shadow-ads sm:px-6 sm:py-5">
+        <AdsSkeletonBlock className="h-8 w-72" />
+        <AdsSkeletonBlock className="h-9 w-64" />
       </div>
-      <AdsSkeletonBlock className="h-10 w-full max-w-2xl rounded-full" />
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <AdsSkeletonBlock className="h-44 rounded-2xl sm:col-span-2 lg:row-span-2 lg:h-auto" />
-        {Array.from({ length: 8 }).map((_, i) => (
-          <AdsSkeletonBlock key={i} className="h-[7.5rem] rounded-xl" />
+      <div className="grid gap-4 lg:grid-cols-[1.1fr_1.1fr_0.8fr]">
+        {Array.from({ length: 3 }).map((_, i) => (
+          <div key={i} className="rounded-md bg-card p-4 shadow-ads sm:p-6">
+            <AdsSkeletonBlock className="h-7 w-40" />
+            <AdsSkeletonBlock className="mt-5 h-28" />
+          </div>
         ))}
       </div>
-      <div className="grid gap-5 xl:grid-cols-3">
-        <AdsSkeletonBlock className="h-80 rounded-2xl xl:col-span-2" />
-        <AdsSkeletonBlock className="h-80 rounded-2xl" />
+      <div className="rounded-md bg-card p-4 shadow-ads sm:p-6">
+        <AdsSkeletonBlock className="mb-5 h-8 w-40" />
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4 lg:gap-4">
+          {Array.from({ length: 8 }).map((_, i) => (
+            <AdsSkeletonBlock key={i} className="h-24" />
+          ))}
+        </div>
+        <AdsSkeletonBlock className="mt-6 h-64" />
       </div>
-      <AdsSkeletonBlock className="h-96 rounded-2xl" />
+      <div className="rounded-md bg-card p-4 shadow-ads sm:p-6">
+        <AdsSkeletonBlock className="h-96" />
+      </div>
     </div>
   );
 }
@@ -60,7 +61,7 @@ export function AdsEmptyState({
     <div data-slot="ads-empty-state" data-variant={variant} className={cn("animate-ads-pop flex h-full flex-col items-center justify-center gap-2 px-4 text-center", compact ? "py-8" : "py-14")}>
       <div className="relative mb-1">
         <span aria-hidden="true" className="absolute inset-0 -m-2 rounded-full bg-ads-primary/10 blur-md" />
-        <div className="relative flex size-12 items-center justify-center rounded-2xl border border-ads-border bg-ads-surface-strong">
+        <div className="relative flex size-12 items-center justify-center rounded-md border border-ads-border bg-ads-surface-strong">
           <Icon aria-hidden="true" className="size-5 text-ads-primary" />
         </div>
       </div>

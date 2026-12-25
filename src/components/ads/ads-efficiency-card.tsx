@@ -42,7 +42,7 @@ export function AdsEfficiencyCard({ metric, value, delay = 0 }: { metric: AdsTar
   const Icon = s.icon;
   const StatusIcon = ok === null ? Minus : ok ? CheckCircle2 : CircleAlert;
   return (
-    <div data-slot="ads-efficiency" data-metric={metric} data-meets={ok === null ? "na" : String(ok)} className="space-y-2 rounded-xl border border-ads-border bg-ads-surface p-3">
+    <div data-slot="ads-efficiency" data-metric={metric} data-meets={ok === null ? "na" : String(ok)} className="space-y-2 rounded-md border border-ads-border bg-ads-surface p-3">
       <div className="flex items-center justify-between gap-2">
         <span className="inline-flex items-center gap-1.5 text-sm font-medium">
           <Icon aria-hidden="true" className={cn("size-3.5", s.solid)} />
@@ -73,7 +73,7 @@ export function AdsBudgetUsage({ spend, budget }: { spend: number; budget: numbe
   const pct = Math.round(ratio * 100);
   const tone = ratio >= 0.95 ? "bg-metric-acos" : ratio >= 0.8 ? "bg-metric-cpc" : "ads-gradient-primary";
   return (
-    <div data-slot="ads-budget" className="space-y-2 rounded-xl border border-ads-border bg-ads-surface-strong p-3">
+    <div data-slot="ads-budget" className="space-y-2 rounded-md border border-ads-border bg-ads-surface-strong p-3">
       <div className="flex items-baseline justify-between gap-2">
         <span className="text-sm font-medium">Ngân sách</span>
         <span className="text-xs text-muted-foreground tabular-nums">

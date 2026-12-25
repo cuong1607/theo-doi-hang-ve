@@ -229,7 +229,7 @@ async function main() {
       await table.waitFor({ timeout: 120_000 });
       await page.waitForLoadState("networkidle", { timeout: 60_000 }).catch(() => undefined);
       await sleep(1500);
-      const names = await table.locator("tr[data-campaign] p.font-medium").allInnerTexts();
+      const names = await table.locator('tr[data-campaign] [data-slot="campaign-name"]').allInnerTexts();
       expect(names.length > 0 && names.every((n) => /^Item #\d+/.test(n)), names.slice(0, 3).join(" | "));
       const thumbs = await table.locator('tr[data-campaign] [data-slot="ads-product-thumb"]').evaluateAll((els) => els.map((e) => ({ state: e.getAttribute("data-state"), source: e.getAttribute("data-source"), src: e.querySelector("img")?.getAttribute("src") ?? null })));
       const states = thumbs.map((t) => t.state);
@@ -270,14 +270,14 @@ async function main() {
     await check("search: by product name and by provider item id (accent-insensitive, campaign search unchanged)", async () => {
       // a product of a campaign the table lists (campaigns without activity in the period are hidden)
       await page.goto(`${BASE}/shopee/ads${Q}`, { timeout: 180_000 });
-      const listed = (await page.locator('[data-slot="ads-campaign-table"] tr[data-campaign] p.font-medium').first().innerText()).replace(/\s*\+\d+ SP$/, "").trim();
+      const listed = (await page.locator('[data-slot="ads-campaign-table"] tr[data-campaign] [data-slot="campaign-name"]').first().innerText()).replace(/\s*\+\d+ SP$/, "").trim();
       const { data: p } = await admin.from("shopee_ads_products").select("provider_item_id, product_name").eq("shop_id", shop.id).eq("product_name", listed).limit(1).single();
       for (const q of [p!.product_name!.toLowerCase(), p!.provider_item_id]) {
         await page.goto(`${BASE}/shopee/ads${Q}&q=${encodeURIComponent(q)}`, { timeout: 180_000 });
         const rows = page.locator('[data-slot="ads-campaign-table"] tr[data-campaign]');
         await rows.first().waitFor({ timeout: 60_000 });
         const n = await rows.count();
-        const shown = await rows.locator("p.font-medium").allInnerTexts();
+        const shown = await rows.locator('[data-slot="campaign-name"]').allInnerTexts();
         expect(n >= 1 && shown.every((s) => s.startsWith(listed)), `${q}: ${shown.join(" | ")}`);
       }
     });

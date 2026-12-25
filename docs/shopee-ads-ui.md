@@ -21,7 +21,7 @@ Phase ADS-1 thêm mapper DTO → bảng chuẩn hoá → view model, trang khôn
 
 | File | Nội dung |
 |---|---|
-| `src/lib/channels/shopee/ads/view-models.ts` | `AdsOverviewMetrics`, `AdsTrendPoint`, `AdsCampaignRow`, `AdsInsight`, `AdsSyncStatus`, `AdsDashboardData` |
+| `src/lib/channels/shopee/ads/view-models.ts` | `AdsOverviewMetrics`, `AdsTrendPoint`, `AdsCampaignRow`, `AdsAlert`, `AdsSyncStatus`, `AdsDashboardData` |
 | `…/ads/metrics.ts` | định nghĩa chỉ số, chiều "tốt" (ROAS ↑ tốt; ACOS / CPC ↑ xấu; chi tiêu ↑ trung tính, cảnh báo nếu doanh thu không theo kịp), định dạng vi-VN, mục tiêu tham khảo |
 | `…/ads/filters.ts` | preset ngày (dùng lại `analytics/periods.ts`, giờ VN), bộ lọc, truy vấn bảng (tìm kiếm không dấu, sắp xếp, phân trang) |
 | `…/ads/fixtures.ts` | dữ liệu mẫu tất định (PRNG có seed), 2 shop mẫu, 14 chiến dịch |
@@ -47,28 +47,29 @@ Phase ADS-1 thêm mapper DTO → bảng chuẩn hoá → view model, trang khôn
 
 ## 3. Giao diện
 
-- **Token màu** (`src/app/globals.css`, có biến thể `.dark`):
-  - `ads-primary` (coral), `ads-secondary` (tím), `ads-accent` (cyan).
-  - `ads-surface` / `ads-surface-strong` / `ads-border` / `ads-muted`.
-  - Mỗi chỉ số có hai token: `metric-*` (màu đậm) và `metric-*-text` (chữ đọc được trên nền nhạt).
-  - Gradient chỉ dùng ở `ads-gradient-hero`, `ads-gradient-primary` (thẻ ROAS, vạch chỉ báo đang chọn, nút chính).
-- **Chuyển động** (CSS thuần, repo cấm thư viện animation):
-  - Token `--ads-dur-fast` 140 ms, `--ads-dur-normal` 200 ms, `--ads-dur-slow` 300 ms, ease-out `--ads-ease`.
-  - Hiệu ứng vào trang chạy một lần, có stagger nhỏ (`--ads-delay`).
-  - Số đếm chỉ chạy khi giá trị **đổi** (không chạy lúc tải trang).
-  - Biểu đồ hiện dần từ trái sang phải lần đầu; đổi dữ liệu chỉ crossfade.
-  - Không có vòng lặp nào, trừ shimmer khi đang tải và icon quay khi đang làm mới.
-- **Giảm chuyển động**: rule toàn cục đưa thời lượng về ~0. Riêng Ads còn bỏ thêm delay và hiệu ứng nâng thẻ khi hover; hook `useReducedMotion` tắt count-up.
-- **Truy cập**:
-  - Màu không bao giờ là tín hiệu duy nhất: delta luôn có mũi tên + dấu + chữ, trạng thái có icon riêng + nhãn, gauge có chữ "Đạt / Chưa đạt".
-  - Phím:
-    - Bộ preset và chế độ biểu đồ là radiogroup (←/→/Home/End).
-    - Biểu đồ có thể focus, ←/→ để xem từng mốc.
-    - Hàng mở rộng có `aria-expanded` / `aria-controls`; khi đóng thì `inert`.
-- **Responsive**:
-  - Desktop: lưới KPI 4 cột, thẻ ROAS 2×2.
-  - Tablet: 2 cột.
-  - Mobile: thẻ KPI vuốt ngang có snap; bảng cuộn ngang trong khung; biểu đồ thấp hơn (220 px).
+Bố cục theo trang **Dịch vụ Hiển thị Shopee** của Seller Center. Trang vẫn **chỉ đọc**: không có nút tạo / sửa / bật / tắt chiến dịch ([chính sách](shopee-ads-read-only-policy.md)).
+
+Thứ tự trên trang:
+
+1. Đầu trang: tên, độ mới dữ liệu, chọn shop, cấu hình, "Làm mới dữ liệu".
+2. Ba thẻ: **Hôm nay** (chi phí, doanh số, so cùng giờ hôm qua), **Chiến dịch cần chú ý** (số chiến dịch "Cần xem ngay" / "Cần chú ý", cùng số với danh sách cảnh báo), **Kết nối**.
+3. **Hiệu quả**: một ô chọn thời gian, 8 ô chỉ số đúng thứ tự Shopee ("Thêm chỉ số" mở thêm 4 ô), biểu đồ.
+4. **Cảnh báo chiến dịch** ([quy tắc](shopee-ads-alerts.md)): mỗi chiến dịch đang chạy một dòng, có số liệu và gợi ý nơi cần xem.
+5. **Danh sách Dịch vụ Hiển thị Sản phẩm**: trạng thái, tìm kiếm, loại; mỗi chỉ số kèm % so kỳ trước; mở hàng để xem chi tiết.
+6. Phân tích thêm: Hôm nay theo giờ, Broad & Direct, chiến dịch nổi bật, mục tiêu tham khảo, nguồn dữ liệu.
+
+- **Tên chỉ số** (`performance.ts`, `ADS_SELLER_LABELS`): "Doanh số", "Đơn hàng", "Sản phẩm đã bán", "ROAS" là số **Broad**, giống Seller Center.
+- **Biểu đồ Hiệu quả**: bấm ô chỉ số để bật / tắt đường, tối đa 4.
+  - Màu đi theo chỉ số đang bật, bỏ một đường không làm đổi màu đường khác (`--ads-series-1..4`, đã kiểm tra cho người mù màu, sáng và tối).
+  - Từ 2 đường: mỗi đường tính theo mức cao nhất của chính nó (100%), không dùng hai trục. Một đường: trục số thật.
+  - Rê chuột hoặc phím mũi tên xem số thật; có bảng số liệu.
+- **"Hôm nay"** chưa hết ngày nên chỉ so các giờ đã xong với cùng giờ hôm qua; thiếu giờ thì không hiện so sánh.
+- **Bảng**: % kỳ trước đọc thêm `ads_dashboard_campaigns` cho kỳ liền trước (khi xem "Hôm nay" thì so các giờ đã xong với cùng giờ hôm qua của chính chiến dịch đó). Ngân sách "—" nghĩa là Shopee trả về 0 hoặc chưa đặt; ý nghĩa của số 0 chưa được xác nhận.
+- **Token màu** (`globals.css`, có biến thể `.dark`): `ads-primary` là cam Shopee, nền xám trung tính, `metric-*` cho từng chỉ số. `/shopee/product-analytics` dùng chung các token này.
+- **Phông chữ**: ứng dụng "Phân tích Shopee" (`data-app-shell="shopee"`) dùng Geist. `--font-sans` trong `globals.css` tự trỏ vào chính nó nên các trang khác đang rơi về phông có chân của trình duyệt.
+- **Chuyển động**: CSS thuần, vào trang chạy một lần; `prefers-reduced-motion` tắt hết.
+- **Truy cập**: ô chỉ số có `aria-pressed`; hàng mở rộng có `aria-expanded` / `aria-controls`, đóng thì `inert`; thay đổi luôn có dấu + / −, không chỉ dựa vào màu.
+- **Responsive**: chỉ số 4 cột trên desktop, 2 cột trên tablet và điện thoại. Bảng cuộn ngang trong khung, từ tablet trở lên cột đầu đứng yên.
 
 ## 4. Giả định chờ API thật (ADS-1 phải xác nhận)
 
@@ -82,7 +83,7 @@ Phase ADS-1 thêm mapper DTO → bảng chuẩn hoá → view model, trang khôn
 - **Ngân sách**: ngân sách ngày hay tổng; chiến dịch không giới hạn ngân sách.
 - **Sản phẩm được quảng cáo** của mỗi chiến dịch, và doanh thu tách theo sản phẩm.
 - **Mục tiêu** (ROAS ≥ 4x, ACOS ≤ 25 %, CTR ≥ 2,5 %, CPC ≤ 2.000 ₫, CR ≥ 3 %) là giá trị tham khảo cho UI. Có thể làm thành cài đặt theo shop sau này.
-- **Gợi ý** là quy tắc mẫu đơn giản, chưa phải hệ thống khuyến nghị.
+- **Cảnh báo** chạy bằng quy tắc cố định trên số liệu thật, xem [shopee-ads-alerts.md](shopee-ads-alerts.md).
 
 ## 5. Kiểm thử
 
@@ -94,3 +95,4 @@ Phase ADS-1 thêm mapper DTO → bảng chuẩn hoá → view model, trang khôn
 - `node --env-file=.env.local scripts/e2e/shopee-ads-ui.ts [baseUrl]`: Playwright trên app đang chạy.
   - Tự tạo admin tạm và xoá sau khi chạy.
   - Chụp màn hình ở 1440 / 1366 / tablet / mobile / dark.
+- `performance.test.ts` (trong `npm test`): chọn đường biểu đồ, so sánh cùng giờ, định dạng số, sắp xếp cột mới.

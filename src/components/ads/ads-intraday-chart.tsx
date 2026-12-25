@@ -277,11 +277,11 @@ export function AdsIntradayChart({ data, serverNow }: { data: AdsIntradayData; s
         aria-label="Biểu đồ hôm nay theo giờ. Dùng phím mũi tên để xem từng giờ."
         onKeyDown={onKey}
         onBlur={() => setActive(null)}
-        className="relative rounded-xl focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
+        className="relative rounded-md focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
         style={{ height: H }}
       >
         <svg width="100%" height={H} viewBox={`0 0 ${W} ${H}`} className="block touch-pan-y select-none" role="img" aria-labelledby={`${id}-t`} onPointerMove={(e) => setActive(indexFromX(e.clientX))} onPointerLeave={() => setActive(null)}>
-          <title id={`${id}-t`}>Hôm nay theo giờ, 00h đến {String(data.currentHour).padStart(2, "0")}h</title>
+          <title id={`${id}-t`}>{`Hôm nay theo giờ, 00h đến ${String(data.currentHour).padStart(2, "0")}h`}</title>
           <defs>
             {shown
               .filter((s) => s.kind === "area")
@@ -356,7 +356,7 @@ export function AdsIntradayChart({ data, serverNow }: { data: AdsIntradayData; s
         </svg>
 
         {ap && (
-          <div role="presentation" data-slot="ads-intraday-tooltip" className="animate-ads-pop pointer-events-none absolute top-1 z-10 min-w-52 -translate-x-1/2 rounded-xl border border-ads-border bg-popover/95 px-3 py-2 text-xs shadow-lg backdrop-blur-sm" style={{ left: tipLeft }}>
+          <div role="presentation" data-slot="ads-intraday-tooltip" className="animate-ads-pop pointer-events-none absolute top-1 z-10 min-w-52 -translate-x-1/2 rounded-md border border-ads-border bg-popover/95 px-3 py-2 text-xs shadow-lg backdrop-blur-sm" style={{ left: tipLeft }}>
             <p className="mb-1 flex items-center justify-between gap-3 font-medium text-foreground">
               {ap.label}–{String(ap.hour).padStart(2, "0")}h59
               {ap.state === "current" ? <span className="rounded-full bg-ads-primary/12 px-1.5 py-0.5 text-[10px] text-ads-primary-text">Đang diễn ra</span> : null}

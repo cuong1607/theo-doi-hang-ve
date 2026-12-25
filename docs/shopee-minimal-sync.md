@@ -5,7 +5,9 @@
 Chỉ sử dụng Ads và `product_sales_facts_read` / `product_extra_info_read`.
 Worker ứng dụng không còn tạo bộ xử lý đơn hàng, tài chính, hoàn trả và giá vốn cũ.
 `SHOPEE_LEGACY_MODULES_ENABLED=true` không thể bật lại các module đó. Quyền và menu
-giá vốn đã gỡ; migration tắt cả 9 trigger tính giá vốn tự động. Các bảng cũ được
+giá vốn đã gỡ; migration tắt cả 9 trigger tính giá vốn tự động. (COST-VIEW-1: trang
+`/inventory/costs` đã mở lại cho quản trị, **chỉ đọc**; giá vốn hiện tại lấy trực tiếp từ phiếu
+nhập gần nhất, xem `src/lib/inventory-cost/purchase-cost.ts`. Trigger vẫn tắt.) Các bảng cũ được
 giữ lại để kiểm tra phụ thuộc trước khi xóa, không dùng làm nguồn cho đồng bộ mới.
 
 ## Dữ liệu và bảo vệ thông tin khách hàng

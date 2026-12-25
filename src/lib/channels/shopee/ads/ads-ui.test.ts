@@ -242,16 +242,6 @@ test("35–38. demo states: empty, unsynced, error (friendly), sync freshness", 
   });
 });
 
-test("27. demo insights are short and tone-tagged", () => {
-  const d = buildFixtureDashboard(parseAdsFilters({ period: "30d" }, NOW), { now: NOW });
-  assert.ok(d.insights.length > 0 && d.insights.length <= 4);
-  assert.ok(d.insights.some((i) => i.title === "Campaign tiêu ngân sách nhưng chưa có đơn"));
-  for (const i of d.insights) {
-    assert.ok(["success", "warning", "danger", "info"].includes(i.tone));
-    assert.ok(i.title.length <= 60 && i.description.length <= 160, i.id);
-  }
-});
-
 function filesUnder(dir: string, pred: (p: string) => boolean): string[] {
   const out: string[] = [];
   for (const e of readdirSync(path.join(ROOT, dir), { withFileTypes: true })) {

@@ -40,6 +40,7 @@ export const ADS_METRIC_DEFS: Record<AdsMetricKey, AdsMetricDef> = {
   orders: { key: "orders", label: "Đơn Broad", short: "Đơn Broad", format: "int", direction: "up", definition: "Số đơn Shopee quy cho quảng cáo theo cách tính Broad. Không phải tổng đơn của shop." },
   directOrders: { key: "directOrders", label: "Đơn Direct", short: "Đơn Direct", format: "int", direction: "up", definition: "Số đơn Shopee quy trực tiếp cho quảng cáo (Direct)." },
   clicks: { key: "clicks", label: "Lượt nhấp", short: "Lượt nhấp", format: "int", direction: "up", definition: "Số lần nhấp vào quảng cáo" },
+  itemsSold: { key: "itemsSold", label: "Sản phẩm đã bán", short: "SP đã bán", format: "int", direction: "up", definition: "Số sản phẩm trong các đơn Shopee quy cho quảng cáo theo cách tính Broad." },
   impressions: { key: "impressions", label: "Lượt hiển thị", short: "Hiển thị", format: "int", direction: "up", definition: "Số lần quảng cáo được hiển thị" },
   ctr: { key: "ctr", label: "CTR", short: "CTR", format: "pct2", direction: "up", definition: "Lượt nhấp / Lượt hiển thị" },
   cpc: { key: "cpc", label: "CPC", short: "CPC", format: "vnd", direction: "down", definition: "Chi phí mỗi lượt nhấp = Chi tiêu Ads / Lượt nhấp" },
@@ -73,6 +74,7 @@ export function deriveMetrics(t: AdsTotals): AdsMetricValues {
     directOrders: t.directOrders,
     clicks: t.clicks,
     impressions: t.impressions,
+    itemsSold: t.itemsSold,
     roas: ratio(t.revenue, t.spend),
     acos: ratio(t.spend, t.revenue),
     ctr: ratio(t.clicks, t.impressions),
@@ -85,7 +87,7 @@ export function deriveMetrics(t: AdsTotals): AdsMetricValues {
   };
 }
 
-export const ZERO_TOTALS: AdsTotals = { spend: 0, revenue: 0, orders: 0, directRevenue: 0, directOrders: 0, clicks: 0, impressions: 0 };
+export const ZERO_TOTALS: AdsTotals = { spend: 0, revenue: 0, orders: 0, directRevenue: 0, directOrders: 0, clicks: 0, impressions: 0, itemsSold: 0 };
 
 export function addTotals(a: AdsTotals, b: AdsTotals): AdsTotals {
   return {
@@ -96,6 +98,7 @@ export function addTotals(a: AdsTotals, b: AdsTotals): AdsTotals {
     directOrders: a.directOrders + b.directOrders,
     clicks: a.clicks + b.clicks,
     impressions: a.impressions + b.impressions,
+    itemsSold: a.itemsSold + b.itemsSold,
   };
 }
 
@@ -109,6 +112,7 @@ export function subtractTotals(a: AdsTotals, b: AdsTotals): AdsTotals {
     directOrders: a.directOrders - b.directOrders,
     clicks: a.clicks - b.clicks,
     impressions: a.impressions - b.impressions,
+    itemsSold: a.itemsSold - b.itemsSold,
   };
 }
 

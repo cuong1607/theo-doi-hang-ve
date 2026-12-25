@@ -42,7 +42,7 @@ export const APP_REGISTRY: readonly AppDefinition[] = [
     id: "accounting",
     name: "Theo dõi hàng về",
     subtitle: "Kế toán & vận hành",
-    description: "Hàng về, hóa đơn, công nợ nhà cung cấp và thanh toán.",
+    description: "Hàng về, hóa đơn, công nợ nhà cung cấp, giá vốn và thanh toán.",
     icon: "warehouse",
     accent: "accounting",
     href: "/dashboard",
@@ -64,7 +64,7 @@ export const APP_REGISTRY: readonly AppDefinition[] = [
     permission: "app:shopee",
     whenDenied: "locked",
     statusSource: "shopee-connections",
-    routePrefixes: ["/apps/shopee", "/shopee/ads", "/shopee/product-analytics", "/settings/shopee", "/settings/zalo-agent"],
+    routePrefixes: ["/apps/shopee", "/shopee/ads", "/shopee/product-analytics", "/shopee/margins", "/settings/shopee", "/settings/zalo-agent"],
   },
   {
     // PURCHASING Phase 02: Gọi hàng (Admin Web + PWA Mobile).

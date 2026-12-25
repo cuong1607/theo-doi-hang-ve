@@ -1,5 +1,5 @@
-// SHOPEE-ADS-UI-1: dashboard section shell — rounded card on the Ads
-// surface, coloured icon chip, title / description / actions, and a small
+// Dashboard section shell (Seller Center look) — white card on the grey
+// canvas, optional icon chip, title / description / actions, and a small
 // entrance stagger (--ads-delay) that plays once on mount.
 import type { LucideIcon } from "lucide-react";
 import { cn } from "cn";
@@ -31,7 +31,7 @@ export function AdsSection({
       aria-labelledby={id ? `${id}-title` : undefined}
       data-refresh-dim
       style={{ "--ads-delay": `${delay}ms` } as React.CSSProperties}
-      className={cn("animate-ads-rise min-w-0 rounded-2xl border border-ads-border bg-card p-4 transition-opacity duration-(--ads-dur-normal) sm:p-5", className)}
+      className={cn("animate-ads-rise min-w-0 rounded-md bg-card p-4 shadow-ads transition-opacity duration-(--ads-dur-normal) sm:p-6", className)}
     >
       <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
         <div className="flex min-w-0 items-start gap-2.5">
@@ -41,7 +41,7 @@ export function AdsSection({
             </span>
           )}
           <div className="min-w-0">
-            <h3 id={id ? `${id}-title` : undefined} className="text-base leading-8 font-semibold">
+            <h3 id={id ? `${id}-title` : undefined} className="text-lg leading-8 font-bold">
               {title}
             </h3>
             {description && <p className="-mt-1 text-xs text-muted-foreground">{description}</p>}

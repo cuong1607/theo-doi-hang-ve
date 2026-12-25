@@ -125,11 +125,12 @@ async function main() {
       const clicks = (f ?? []).reduce((a, r) => a + Number(r.clicks), 0);
       expect((await metricValue(page, "spend")) === dbSpend, `spend card ${await metricValue(page, "spend")} vs DB ${dbSpend}`);
       expect(dbSpend === 1104162 * shopIds.length, `fixture spend ${dbSpend}`);
+      await page.getByRole("button", { name: "Thêm chỉ số" }).click();
       const cpc = await metricValue(page, "cpc");
       expect(Math.abs(cpc - dbSpend / clicks) < 1e-6, `CPC ${cpc} vs ${dbSpend / clicks}`);
       expect(Math.round(cpc) !== 20000, "never Shopee's campaign cpc");
       expect((await metricValue(page, "revenue")) === (f ?? []).reduce((a, r) => a + Number(r.broad_gmv), 0), "Doanh số Broad card");
-      for (const label of ["Doanh số Broad", "ROAS Broad", "ACOS Broad", "Broad & Direct", "Doanh số Direct"]) expect((await page.getByText(label, { exact: true }).count()) > 0, label);
+      for (const label of ["Doanh số", "ROAS", "ACOS", "Broad & Direct", "Direct"]) expect((await page.getByText(label, { exact: true }).count()) > 0, label);
       return `spend ${dbSpend}, CPC ${cpc.toFixed(2)}`;
     });
 
@@ -142,11 +143,11 @@ async function main() {
       expect(!/Shop Ads|Quảng cáo Shop/.test(text), "not labelled as a specific ad type");
     });
 
-    await check("campaign table = CAMPAIGN facts (Σ 1.072.671 đ, 43 with spend), Ngân sách/ngày, raw Shopee values in the detail", async () => {
+    await check("campaign table = CAMPAIGN facts (Σ 1.072.671 đ, 43 with spend), Ngân sách hàng ngày, raw Shopee values in the detail", async () => {
       const table = page.locator('[data-slot="ads-campaign-table"]');
       await table.scrollIntoViewIfNeeded();
       const headers = await table.locator("thead").innerText();
-      for (const h of ["Ngân sách/ngày", "Doanh số Broad", "Đơn Broad", "ROAS Broad", "CPC"]) expect(headers.includes(h), `header ${h}`);
+      for (const h of ["Ngân sách hàng ngày", "Mục tiêu ROAS", "Doanh số", "Đơn hàng", "ROAS", "Chi phí mỗi click"]) expect(headers.includes(h), `header ${h}`);
       const { data: sums } = await admin.rpc("ads_dashboard_campaigns", { p_shop_ids: shopIds, p_from: "2026-10-27", p_to: "2026-10-27" });
       const withSpend = (sums as Array<{ expense: number }>).filter((r) => Number(r.expense) > 0);
       expect(withSpend.length === 43 * shopIds.length, `campaigns with spend ${withSpend.length}`);

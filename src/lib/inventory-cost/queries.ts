@@ -10,6 +10,7 @@ import { escapeIlikeTerm } from "@/lib/supabase/search";
 
 import type { CostEventType, CostLedgerEntry, PurchaseCostBasis } from "./types.ts";
 import type { ProductCostState } from "./engine.ts";
+import { loadLatestPurchaseCosts, type LatestPurchaseCost } from "./purchase-cost.ts";
 import { getShopeeFlags } from "../feature-flags.ts";
 
 export interface ProductCostOverviewRow {
@@ -89,6 +90,11 @@ export async function getProductCostOverview(filters: { search?: string; warning
   const { data, error, count } = await query.returns<OverviewRow[]>();
   if (error) throw new Error(error.message);
   return { rows: (data ?? []).map(toOverview), total: count ?? 0 };
+}
+
+/** Current unit cost per product, live from the receipts (see purchase-cost.ts). */
+export function getLatestPurchaseCosts(productIds: string[]): Promise<Map<string, LatestPurchaseCost>> {
+  return loadLatestPurchaseCosts(createAdminClient(), productIds);
 }
 
 export async function getProductCostState(productId: string): Promise<(ProductCostOverviewRow & { supplierName: string | null }) | null> {

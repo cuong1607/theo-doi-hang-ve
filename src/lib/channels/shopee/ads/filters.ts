@@ -27,9 +27,9 @@ export const ADS_PRESET_LABELS: Record<PeriodPreset, string> = {
 
 export const ADS_STATUS_OPTIONS: Array<{ value: AdsCampaignStatus | "all"; label: string }> = [
   { value: "all", label: "Mọi trạng thái" },
-  { value: "active", label: "Đang chạy" },
+  { value: "active", label: "Đang diễn ra" },
   { value: "paused", label: "Tạm dừng" },
-  { value: "ended", label: "Đã kết thúc" },
+  { value: "ended", label: "Kết thúc" },
   { value: "closed", label: "Đã đóng" },
   { value: "warning", label: "Cần chú ý" },
   { value: "unknown", label: "Trạng thái khác" },
@@ -88,7 +88,7 @@ export function formatAdsRange(from: string, to: string): string {
 
 // ---------------- campaign table ----------------
 
-export const ADS_SORT_COLUMNS = ["name", "status", "budget", "spend", "revenue", "orders", "roas", "ctr", "cpc", "acos"] as const;
+export const ADS_SORT_COLUMNS = ["name", "status", "budget", "spend", "revenue", "orders", "itemsSold", "roas", "roasTarget", "impressions", "clicks", "ctr", "cpc", "acos"] as const;
 export type AdsSortColumn = (typeof ADS_SORT_COLUMNS)[number];
 
 export interface AdsTableQuery {
@@ -121,6 +121,8 @@ function sortValue(row: AdsCampaignRow, col: AdsSortColumn): number | string | n
       return STATUS_ORDER[row.status];
     case "budget":
       return row.dailyBudget;
+    case "roasTarget":
+      return row.roasTarget || null; // 0 = meaning unknown → sorted last, like "—"
     default:
       return row.metrics[col];
   }

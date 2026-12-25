@@ -82,6 +82,8 @@ Full order: manual 1 · HOT shop 2 · HOT campaign 3 · hourly shop 4 · hourly 
 - **Freshness:** "Cập nhật theo giờ X phút trước" is the oldest latest write among the selected shops with rows today. Target ≤ `ADS_HOURLY_FRESH_TARGET_MINUTES` (25); stale after `ADS_HOURLY_STALE_MINUTES` (35).
 - **Empty states:** hourly not enabled for the selected shop(s), no rows yet today, or not readable. "Not readable" covers e.g. code deployed before the migration: the rest of the dashboard keeps working.
 
+Per campaign, `ads_dashboard_campaign_same_hours` (migration `00090`) compares the completed hours of today with the same hours of yesterday; see [shopee-ads-alerts.md](shopee-ads-alerts.md).
+
 ## Reconciliation (hourly Σ vs daily)
 
 RPC `ads_dashboard_hourly_reconciliation(shop_ids, from, to)` returns, per shop × date:

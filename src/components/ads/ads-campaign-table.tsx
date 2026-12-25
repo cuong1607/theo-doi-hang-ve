@@ -1,8 +1,10 @@
 "use client";
 
-// SHOPEE-ADS-UI-1 campaign table. Search / status / sort / page live in the
-// URL and are applied on the server (queryCampaigns) — the same contract a
-// DB-backed source will have. Sticky header, horizontal scroll on small
+// Campaign list, laid out like Seller Center's "Danh sách Dịch vụ Hiển thị
+// Sản phẩm": status pills, search, one info column (thumbnail, name, type,
+// end date, status) and metric columns with the change vs the previous
+// period underneath. Search / status / type / sort / page live in the URL and
+// are applied on the server (queryCampaigns). Sticky header + first column on
 // screens, row hover tint, and expandable rows: height + opacity animate
 // via grid-template-rows (0fr → 1fr, no measuring, no layout jump); the
 // detail is mounted on first open and `inert` while closed.
@@ -15,18 +17,22 @@ import { ArrowDown, ArrowUp, ArrowUpDown, ChevronRight } from "lucide-react";
 import { cn } from "cn";
 
 import { ADS_STATUS_OPTIONS, ADS_TYPE_OPTIONS, type AdsSortColumn } from "@/lib/channels/shopee/ads/filters";
-import { ADS_TARGETS, formatInt, formatMetric, formatMetricDetailed, meetsTarget } from "@/lib/channels/shopee/ads/metrics";
-import type { AdsAdvertisedProduct, AdsCampaignRow, AdsCampaignStatus } from "@/lib/channels/shopee/ads/view-models";
+import { rowComparison, sameHoursLabel } from "@/lib/channels/shopee/ads/alerts";
+import { ADS_METRIC_DEFS, adsDeltaPercent, formatInt, formatMetric, formatMetricDetailed, type AdsMetricKey } from "@/lib/channels/shopee/ads/metrics";
+import { ADS_SELLER_LABELS, belowBreakEven, belowRoasTarget, formatSeller, spentWithoutOrder } from "@/lib/channels/shopee/ads/performance";
+import { profitAfterAds } from "@/lib/channels/shopee/ads/campaign-margin";
+import type { AdsAdvertisedProduct, AdsCampaignRow, AdsCampaignStatus, AdsCampaignType, AdsFilters } from "@/lib/channels/shopee/ads/view-models";
+import { formatDate } from "@/lib/ui/format";
 import { buildListHref } from "@/lib/ui/list-query";
 import { DataTablePagination } from "@/components/patterns/data-table-pagination";
-import { FilterBar, SearchInput, useFilterNav } from "@/components/patterns/filter-bar";
+import { FilterBar, FilterSelect, SearchInput, useFilterNav } from "@/components/patterns/filter-bar";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 
-import { AdsCampaignStatusBadge } from "./ads-campaign-status-badge";
+import { AdsDelta } from "./ads-delta";
 import { AdsProgress } from "./ads-efficiency-card";
 import { AdsProductThumb } from "./ads-product-thumb";
-import { ShopAvatar } from "./ads-filter-bar";
 import { AdsEmptyState } from "./ads-states";
+import { CAMPAIGN_STATUS } from "./metric-style";
 
 const TYPE_LABEL = Object.fromEntries(ADS_TYPE_OPTIONS.map((o) => [o.value, o.label]));
 
@@ -44,35 +50,34 @@ function displayProduct(r: AdsCampaignRow): { name: string; product: AdsAdvertis
   return { name: product?.enrichment === "enriched" ? product.name : r.name, product };
 }
 
-const COLUMNS: Array<{ key: AdsSortColumn; label: string; align?: "right" }> = [
-  { key: "name", label: "Chiến dịch" },
-  { key: "status", label: "Trạng thái" },
-  { key: "budget", label: "Ngân sách/ngày", align: "right" },
-  { key: "spend", label: "Chi tiêu", align: "right" },
-  { key: "revenue", label: "Doanh số Broad", align: "right" },
-  { key: "orders", label: "Đơn Broad", align: "right" },
-  { key: "roas", label: "ROAS Broad", align: "right" },
-  { key: "ctr", label: "CTR", align: "right" },
-  { key: "cpc", label: "CPC", align: "right" },
-  { key: "acos", label: "ACOS", align: "right" },
+/** Column → what the cell prints. Ratios and counts come with their previous-period change. */
+const COLUMNS: Array<{ key: AdsSortColumn; label: string; hint?: string }> = [
+  { key: "name", label: "Thông tin chiến dịch" },
+  { key: "budget", label: "Ngân sách hàng ngày", hint: "“—” = Shopee trả về 0 hoặc chưa đặt (thường gặp ở chiến dịch không giới hạn ngân sách)." },
+  { key: "roasTarget", label: "Mục tiêu ROAS", hint: "ROAS mục tiêu đang đặt trên Shopee." },
+  ...(["spend", "revenue", "roas", "impressions", "clicks", "ctr", "orders", "itemsSold", "cpc", "acos"] as const).map((key) => ({ key, label: key === "spend" ? "Chi phí Dịch vụ" : ADS_SELLER_LABELS[key], hint: ADS_METRIC_DEFS[key].definition })),
 ];
+const METRIC_COLUMNS = ["spend", "revenue", "roas", "impressions", "clicks", "ctr", "orders", "itemsSold", "cpc", "acos"] as const satisfies readonly AdsMetricKey[];
 
-function SortLink({ col, label, sort, desc, pathname, query }: { col: AdsSortColumn; label: string; sort: AdsSortColumn; desc: boolean; pathname: string; query: Record<string, string | undefined> }) {
+const BREAK_EVEN_HINT = "ROAS thấp hơn mức này là lỗ. Ước tính từ phí sàn, thuế, giá vốn và tỉ lệ đơn thất thu trong file Salework gần nhất. Nên giữ ROAS cao hơn ít nhất 20% vì doanh số quảng cáo còn gồm cả đơn bị hủy trước khi giao.";
+
+function SortLink({ col, label, hint, sort, desc, pathname, query }: { col: AdsSortColumn; label: string; hint?: string; sort: AdsSortColumn; desc: boolean; pathname: string; query: Record<string, string | undefined> }) {
   const active = sort === col;
   const href = buildListHref(pathname, query, { sort: col, dir: active && desc ? "asc" : "desc", page: undefined });
   const Icon = active ? (desc ? ArrowDown : ArrowUp) : ArrowUpDown;
   return (
-    <Link href={href} scroll={false} replace className={cn("inline-flex items-center gap-1 rounded transition-colors duration-(--ads-dur-fast) hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none", active && "text-foreground")}>
+    <Link href={href} scroll={false} replace title={hint} className={cn("inline-flex items-center gap-1.5 rounded-sm transition-colors duration-(--ads-dur-fast) hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none", active && "font-semibold text-foreground")}>
       {label}
-      <Icon aria-hidden="true" className={cn("size-3", !active && "opacity-40")} />
+      <Icon aria-hidden="true" className={cn("size-3", active ? "text-ads-primary" : "opacity-40")} />
     </Link>
   );
 }
 
-function StatusChips({ value, counts }: { value: AdsCampaignStatus | "all"; counts: Record<string, number> }) {
+function StatusPills({ value, counts }: { value: AdsCampaignStatus | "all"; counts: Record<string, number> }) {
   const { setParam } = useFilterNav();
   return (
-    <div role="group" aria-label="Lọc theo trạng thái" className="flex flex-wrap gap-1.5">
+    <div role="group" aria-label="Lọc theo trạng thái" className="flex w-full flex-wrap items-center gap-2">
+      <span className="mr-1 text-sm text-muted-foreground">Trạng thái</span>
       {ADS_STATUS_OPTIONS.filter((o) => o.value === "all" || o.value === value || (counts[o.value] ?? 0) > 0).map((o) => {
         const active = value === o.value;
         return (
@@ -82,17 +87,33 @@ function StatusChips({ value, counts }: { value: AdsCampaignStatus | "all"; coun
             aria-pressed={active}
             onClick={() => setParam("status", o.value)}
             className={cn(
-              "inline-flex h-7 items-center gap-1.5 rounded-full border px-3 text-xs font-medium transition-[background-color,color,border-color,transform] duration-(--ads-dur-fast) active:scale-[0.97] focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none",
-              active ? "border-transparent bg-ads-primary/12 text-ads-primary-text" : "border-ads-border bg-card text-muted-foreground hover:text-foreground",
+              "inline-flex h-8 items-center gap-1.5 rounded-full border bg-card px-4 text-sm transition-colors duration-(--ads-dur-fast) focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none",
+              active ? "border-ads-primary text-ads-primary-text" : "border-ads-border hover:border-ads-primary/50",
             )}
           >
             {o.value === "all" ? "Tất cả" : o.label}
-            <span className={cn("rounded-full px-1.5 text-[10px] tabular-nums", active ? "bg-ads-primary/15" : "bg-muted")}>{counts[o.value] ?? 0}</span>
+            <span className="text-xs tabular-nums opacity-70">{counts[o.value] ?? 0}</span>
           </button>
         );
       })}
     </div>
   );
+}
+
+const STATUS_DOT: Record<AdsCampaignStatus, string> = { active: "text-success-text", paused: "text-warning-text", ended: "text-muted-foreground", closed: "text-muted-foreground", warning: "text-warning-text", unknown: "text-muted-foreground" };
+
+function StatusLine({ status, raw }: { status: AdsCampaignStatus; raw?: string }) {
+  return (
+    <span className={cn("inline-flex items-center gap-1.5 text-sm", STATUS_DOT[status])} title={raw ? `Shopee: ${raw}` : undefined}>
+      <span aria-hidden="true" className="size-1.5 rounded-full bg-current" />
+      {status === "unknown" && raw ? raw : CAMPAIGN_STATUS[status].label}
+    </span>
+  );
+}
+
+function endLabel(endAt: string | null | undefined): string | null {
+  if (endAt === undefined) return null;
+  return endAt === null ? "Không có ngày kết thúc" : `Kết thúc ${formatDate(endAt)}`;
 }
 
 function MiniTrend({ points }: { points: AdsCampaignRow["trend"] }) {
@@ -110,10 +131,67 @@ function MiniTrend({ points }: { points: AdsCampaignRow["trend"] }) {
   );
 }
 
-function CampaignDetail({ row }: { row: AdsCampaignRow }) {
+const SAME_HOUR_METRICS = ["spend", "revenue", "orders", "roas", "impressions", "clicks"] as const satisfies readonly AdsMetricKey[];
+
+/** Today vs the same completed hours of yesterday, for this campaign. */
+function SameHours({ row }: { row: AdsCampaignRow }) {
+  const c = row.sameHours?.compare;
+  if (!c) return <p className="text-xs text-muted-foreground lg:col-span-3">Chưa đủ số liệu theo giờ để so hôm nay với hôm qua.</p>;
+  const revenueDelta = adsDeltaPercent(c.today.revenue, c.yesterday.revenue);
+  return (
+    <div data-slot="ads-same-hours" className="space-y-2 lg:col-span-3">
+      <p className="text-xs font-medium text-muted-foreground">Hôm nay so với cùng giờ hôm qua ({sameHoursLabel(c.throughHour)})</p>
+      <dl className="grid grid-cols-2 gap-2 text-xs sm:grid-cols-3 lg:grid-cols-6">
+        {SAME_HOUR_METRICS.map((k) => (
+          <div key={k} className="rounded-lg bg-ads-surface-strong px-2.5 py-2">
+            <dt className="text-muted-foreground">{k === "spend" ? "Chi phí" : ADS_SELLER_LABELS[k]}</dt>
+            <dd className="text-sm font-semibold tabular-nums">{formatSeller(k, c.today[k])}</dd>
+            <dd className="text-muted-foreground tabular-nums">
+              <AdsDelta metric={k} value={c.today[k]} previous={c.yesterday[k]} revenueDelta={revenueDelta} /> · hôm qua {formatSeller(k, c.yesterday[k])}
+            </dd>
+          </div>
+        ))}
+      </dl>
+      <p className="text-[11px] text-muted-foreground">Đơn quảng cáo có thể về trễ, nên đơn, doanh số và ROAS hôm nay thường thấp hơn số cuối cùng.</p>
+    </div>
+  );
+}
+
+/** MARGIN-1: is this campaign earning after ads? */
+function MarginDetail({ row }: { row: AdsCampaignRow }) {
+  const g = row.margin;
+  if (!g) return <p className="text-xs text-muted-foreground lg:col-span-3">Sản phẩm này chưa có số liệu lãi trong file Salework gần nhất.</p>;
+  const profit = profitAfterAds(g, row.metrics.revenue, row.metrics.spend);
+  const cells: Array<[string, string, string?]> = [
+    ["Lãi trước quảng cáo", `${formatMetric("acos", g.marginPct)} giá trị bán`],
+    ["Đơn thất thu", formatMetric("acos", g.lostPct)],
+    ["ROAS hòa vốn", g.breakEvenRoas === null ? "Không có lãi" : formatSeller("roas", g.breakEvenRoas)],
+    ["Lãi ước tính sau quảng cáo", `${profit < 0 ? "−" : ""}${formatSeller("spend", Math.round(Math.abs(profit)))}`, profit < 0 ? "text-danger-text" : undefined],
+  ];
+  return (
+    <div data-slot="ads-margin" className="space-y-2 lg:col-span-3">
+      <p className="text-xs font-medium text-muted-foreground">
+        Lãi trong kỳ, theo file Salework {formatDate(g.from)} – {formatDate(g.to)}
+      </p>
+      <dl className="grid grid-cols-2 gap-2 text-xs lg:grid-cols-4">
+        {cells.map(([k, v, tone]) => (
+          <div key={k} className="rounded-lg bg-ads-surface-strong px-2.5 py-2">
+            <dt className="text-muted-foreground">{k}</dt>
+            <dd className={cn("text-sm font-semibold tabular-nums", tone)}>{v}</dd>
+          </div>
+        ))}
+      </dl>
+      {g.note ? <p className="text-[11px] text-warning-text">{g.note}, nên con số này chỉ để tham khảo.</p> : null}
+    </div>
+  );
+}
+
+function CampaignDetail({ row, showMargin }: { row: AdsCampaignRow; showMargin: boolean }) {
   const used = row.periodBudget ? row.metrics.spend / row.periodBudget : 0;
   return (
-    <div className="grid gap-4 p-4 md:grid-cols-[1.2fr_1fr_1.2fr]">
+    <div className="sticky left-0 grid w-[min(100cqw,72rem)] gap-4 p-4 lg:grid-cols-[1.2fr_1fr_1.2fr]">
+      <SameHours row={row} />
+      {showMargin ? <MarginDetail row={row} /> : null}
       <div className="space-y-2">
         <p className="text-xs font-medium text-muted-foreground">Xu hướng trong kỳ</p>
         <MiniTrend points={row.trend} />
@@ -222,9 +300,12 @@ export function AdsCampaignTable({
   desc,
   q,
   status,
+  type,
   statusCounts,
   pathname,
   query,
+  preset,
+  showMargin = false,
 }: {
   rows: AdsCampaignRow[];
   total: number;
@@ -234,10 +315,15 @@ export function AdsCampaignTable({
   desc: boolean;
   q: string;
   status: AdsCampaignStatus | "all";
+  type: AdsCampaignType | "all";
   statusCounts: Record<string, number>;
   pathname: string;
   /** Current URL query (filters + q / sort / dir; no page / size). */
   query: Record<string, string | undefined>;
+  /** "Hôm nay" compares the same completed hours instead of the previous period. */
+  preset: AdsFilters["preset"];
+  /** Break-even column and margin detail: only for viewers allowed to see costs, once a file is uploaded. */
+  showMargin?: boolean;
 }) {
   const id = useId();
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
@@ -251,35 +337,45 @@ export function AdsCampaignTable({
       return n;
     });
   };
-  const filtered = Boolean(q) || status !== "all";
+  const filtered = Boolean(q) || status !== "all" || type !== "all";
 
   return (
     <div className="space-y-3" data-slot="ads-campaign-table">
-      <FilterBar filterKeys={["q", "status"]}>
-        <SearchInput paramKey="q" defaultValue={q} placeholder="Tìm chiến dịch / sản phẩm / SKU…" label="Tìm chiến dịch" className="sm:w-64 [&_input]:rounded-full" />
-        <StatusChips value={status} counts={statusCounts} />
+      <FilterBar filterKeys={["q", "status", "type"]}>
+        <StatusPills value={status} counts={statusCounts} />
+        <SearchInput paramKey="q" defaultValue={q} placeholder="Tìm tên chiến dịch, tên sản phẩm, mã sản phẩm, SKU" label="Tìm chiến dịch" className="sm:w-[27rem] [&_input]:h-9 [&_input]:rounded-sm" />
+        <FilterSelect paramKey="type" value={type} options={ADS_TYPE_OPTIONS} label="Loại chiến dịch" className="h-9 rounded-sm sm:min-w-52" />
       </FilterBar>
 
       {total === 0 ? (
         <AdsEmptyState
           variant={filtered ? "no-results" : "no-data"}
           title={filtered ? "Không có chiến dịch nào khớp bộ lọc." : "Chưa có dữ liệu quảng cáo trong khoảng thời gian này."}
-          description={filtered ? "Thử từ khóa khác hoặc bỏ lọc trạng thái." : "Chọn khoảng thời gian khác để xem chiến dịch."}
+          description={filtered ? "Thử từ khóa khác hoặc bỏ bớt bộ lọc." : "Chọn khoảng thời gian khác để xem chiến dịch."}
           action={
-            <Link href={filtered ? buildListHref(pathname, { ...query, q: undefined, status: undefined, page: undefined }) : buildListHref(pathname, { ...query, period: "30d", from: undefined, to: undefined })} scroll={false} className="inline-flex h-8 items-center rounded-full border border-ads-border bg-card px-3 text-sm font-medium transition-colors hover:bg-ads-surface-strong focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none">
+            <Link href={filtered ? buildListHref(pathname, { ...query, q: undefined, status: undefined, type: undefined, page: undefined }) : buildListHref(pathname, { ...query, period: "30d", from: undefined, to: undefined })} scroll={false} className="inline-flex h-8 items-center rounded-full border border-ads-border bg-card px-3 text-sm font-medium transition-colors hover:bg-ads-surface-strong focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none">
               {filtered ? "Xóa bộ lọc" : "Đổi khoảng thời gian"}
             </Link>
           }
         />
       ) : (
         <>
-          <Table stickyHeader className="min-w-[1080px]">
+          {/* @container: the expanded detail is as wide as the visible area, not the whole table */}
+          <div className="@container">
+          <Table stickyHeader className="min-w-[1430px] md:min-w-[1560px]">
             <TableHeader className="bg-ads-surface-strong">
               <TableRow>
                 {COLUMNS.map((c) => (
-                  <TableHead key={c.key} className={cn(c.align === "right" && "text-right", c.key === "name" && "pl-11")} aria-sort={sort === c.key ? (desc ? "descending" : "ascending") : undefined}>
-                    <SortLink col={c.key} label={c.label} sort={sort} desc={desc} pathname={pathname} query={query} />
-                  </TableHead>
+                  <Fragment key={c.key}>
+                    <TableHead className={cn("h-14 bg-ads-surface-strong text-sm font-normal", c.key === "name" && "pl-11 md:sticky md:left-0 md:z-20")} aria-sort={sort === c.key ? (desc ? "descending" : "ascending") : undefined}>
+                      <SortLink col={c.key} label={c.label} hint={c.hint} sort={sort} desc={desc} pathname={pathname} query={query} />
+                    </TableHead>
+                    {showMargin && c.key === "roasTarget" ? (
+                      <TableHead className="h-14 bg-ads-surface-strong text-sm font-normal" title={BREAK_EVEN_HINT}>
+                        ROAS hòa vốn
+                      </TableHead>
+                    ) : null}
+                  </Fragment>
                 ))}
               </TableRow>
             </TableHeader>
@@ -289,69 +385,68 @@ export function AdsCampaignTable({
                 const detailId = `${id}-${r.id}`;
                 const shown = displayProduct(r);
                 const extraProducts = r.topProducts.length - 1;
-                const roasOk = meetsTarget("roas", r.metrics.roas);
-                const acosOk = meetsTarget("acos", r.metrics.acos);
+                const cmp = rowComparison(r, preset);
+                const revenueDelta = cmp ? adsDeltaPercent(cmp.current.revenue, cmp.previous.revenue) : null;
+                const end = endLabel(r.endAt);
+                const cellBg = isOpen ? "bg-ads-surface" : "bg-card group-hover:bg-ads-surface";
                 return (
                   <Fragment key={r.id}>
-                    <TableRow data-campaign={r.id} data-open={isOpen || undefined} className={cn("hover:bg-ads-surface-strong/70", isOpen && "border-b-0 bg-ads-surface-strong/60")}>
-                      <TableCell className="max-w-[20rem]">
-                        <div className="flex items-center gap-2">
+                    <TableRow data-campaign={r.id} data-open={isOpen || undefined} className={cn("group [&>td]:align-top", isOpen && "border-b-0")}>
+                      <TableCell className={cn("w-[17rem] max-w-[17rem] min-w-[17rem] py-4 whitespace-normal md:w-[25rem] md:max-w-[25rem] md:min-w-[19rem] transition-colors md:sticky md:left-0 md:z-[1]", cellBg)}>
+                        <div className="flex items-start gap-2">
                           <button
                             type="button"
                             aria-expanded={isOpen}
                             aria-controls={detailId}
                             aria-label={`${isOpen ? "Thu gọn" : "Xem chi tiết"} ${shown.name}`}
                             onClick={() => toggle(r.id)}
-                            className="flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors duration-(--ads-dur-fast) hover:bg-ads-primary/10 hover:text-ads-primary-text focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
+                            className="flex size-7 shrink-0 items-center justify-center rounded-sm text-muted-foreground transition-colors duration-(--ads-dur-fast) hover:bg-ads-primary/10 hover:text-ads-primary-text focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
                           >
                             <ChevronRight aria-hidden="true" className={cn("size-4 transition-transform duration-(--ads-dur-normal) ease-ads", isOpen && "rotate-90")} />
                           </button>
-                          {shown.product?.enrichment ? <AdsProductThumb src={shown.product.imageUrl} thumbSrc={shown.product.thumbnailUrl} alt={shown.name} /> : null}
-                          <div className="min-w-0">
-                            <p className="truncate font-medium text-heading" title={shown.name === r.name ? r.name : `${shown.name}\nChiến dịch: ${r.name}`}>
-                              {shown.name}
-                              {extraProducts > 0 ? <span className="ml-1.5 rounded-full bg-muted px-1.5 text-[10px] font-normal text-muted-foreground">+{extraProducts} SP</span> : null}
+                          <AdsProductThumb src={shown.product?.imageUrl} thumbSrc={shown.product?.thumbnailUrl} alt="" size="xl" />
+                          <div className="min-w-0 space-y-0.5">
+                            <p className="line-clamp-2 leading-5 font-semibold" title={shown.name === r.name ? r.name : `${shown.name}\nChiến dịch: ${r.name}`}>
+                              <span data-slot="campaign-name">{shown.name}</span>
+                              {extraProducts > 0 ? <span className="ml-1.5 rounded-sm bg-muted px-1.5 text-[11px] font-normal text-muted-foreground">+{extraProducts} SP</span> : null}
                             </p>
-                            <p className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground" title={`${r.shopName} · ${TYPE_LABEL[r.type]}${shown.product?.sku ? ` · SKU ${shown.product.sku}` : ""}`}>
-                              <ShopAvatar name={r.shopName} index={r.shopId.endsWith("2") ? 1 : 0} className="size-4 shrink-0 text-[8px]" />
-                              <span className="truncate">
-                                {r.shopName} · {TYPE_LABEL[r.type]}
-                                {shown.product?.sku ? <span className="font-mono"> · {shown.product.sku}</span> : null}
-                              </span>
+                            <p className="truncate text-xs text-muted-foreground" title={`${r.shopName} · ${TYPE_LABEL[r.type]}${shown.product?.sku ? ` · SKU ${shown.product.sku}` : ""}`}>
+                              {r.shopName} · {TYPE_LABEL[r.type]}
+                              {shown.product?.sku ? <span className="font-mono"> · {shown.product.sku}</span> : null}
                             </p>
+                            {end ? <p className="text-xs text-muted-foreground">{end}</p> : null}
+                            <StatusLine status={r.status} raw={r.provider?.status} />
                           </div>
                         </div>
                       </TableCell>
-                      <TableCell>
-                        <AdsCampaignStatusBadge status={r.status} raw={r.provider?.status} />
-                      </TableCell>
-                      <TableCell className="text-right text-muted-foreground" title={r.dailyBudget === null ? "Chưa đặt / chưa rõ" : formatMetricDetailed("spend", r.dailyBudget)}>
-                        {r.dailyBudget === null ? "—" : formatMetric("spend", r.dailyBudget)}
-                      </TableCell>
-                      <TableCell className="text-right font-medium" title={formatMetricDetailed("spend", r.metrics.spend)}>
-                        {formatMetric("spend", r.metrics.spend)}
-                      </TableCell>
-                      <TableCell className="text-right" title={formatMetricDetailed("revenue", r.metrics.revenue)}>
-                        {formatMetric("revenue", r.metrics.revenue)}
-                      </TableCell>
-                      <TableCell className={cn("text-right", r.metrics.orders === 0 && r.metrics.spend > 0 && "font-medium text-danger-text")}>{formatInt(r.metrics.orders)}</TableCell>
-                      <TableCell className="text-right">
-                        <span className={cn("inline-flex rounded-full px-2 py-0.5 text-xs font-semibold", roasOk === null ? "text-muted-foreground" : roasOk ? "bg-success-soft text-success-text" : "bg-warning-soft text-warning-text")} title={roasOk === null ? undefined : roasOk ? `Đạt mục tiêu tham khảo ≥ ${formatMetric("roas", ADS_TARGETS.roas)}` : `Dưới mục tiêu tham khảo ${formatMetric("roas", ADS_TARGETS.roas)}`}>
-                          {formatMetric("roas", r.metrics.roas)}
-                        </span>
-                      </TableCell>
-                      <TableCell className="text-right">{formatMetric("ctr", r.metrics.ctr)}</TableCell>
-                      <TableCell className="text-right">{formatMetric("cpc", r.metrics.cpc)}</TableCell>
-                      <TableCell className={cn("text-right", acosOk === false && "text-danger-text")}>{formatMetric("acos", r.metrics.acos)}</TableCell>
+                      <TableCell className={cn("py-4", cellBg)}>{formatSeller("spend", r.dailyBudget)}</TableCell>
+                      <TableCell className={cn("py-4", cellBg)}>{formatSeller("roas", r.roasTarget || null)}</TableCell>
+                      {showMargin ? (
+                        <TableCell data-col="breakEven" className={cn("py-4", cellBg)}>
+                          {r.margin ? r.margin.breakEvenRoas === null ? <span className="text-danger-text">Không có lãi</span> : formatSeller("roas", r.margin.breakEvenRoas) : "—"}
+                          {r.margin && !r.margin.reliable ? (
+                            <p className="text-xs text-muted-foreground" title={r.margin.note ?? undefined}>
+                              Tham khảo
+                            </p>
+                          ) : null}
+                        </TableCell>
+                      ) : null}
+                      {METRIC_COLUMNS.map((k) => (
+                        <TableCell key={k} data-col={k} className={cn("py-4", cellBg)}>
+                          <p className={cn(k === "orders" && spentWithoutOrder(r) && "font-medium text-danger-text")}>{formatSeller(k, r.metrics[k])}</p>
+                          {k === "roas" && preset !== "today" && belowBreakEven(r) ? <p className="text-xs text-danger-text">Dưới hòa vốn</p> : k === "roas" && belowRoasTarget(r) ? <p className="text-xs text-warning-text">Dưới mục tiêu</p> : null}
+                          {cmp ? <AdsDelta metric={k} value={cmp.current[k]} previous={cmp.previous[k]} revenueDelta={revenueDelta} /> : null}
+                        </TableCell>
+                      ))}
                     </TableRow>
                     <tr className={cn(isOpen ? "border-b" : "border-0")} data-detail-for={r.id}>
-                      <td colSpan={COLUMNS.length} className="p-0">
+                      <td colSpan={COLUMNS.length + (showMargin ? 1 : 0)} className="p-0">
                         <div
                           id={detailId}
                           inert={!isOpen}
                           className={cn("grid transition-[grid-template-rows,opacity] duration-(--ads-dur-slow) ease-ads", isOpen ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0")}
                         >
-                          <div className="min-h-0 overflow-hidden bg-ads-surface/70">{mounted.has(r.id) && <CampaignDetail row={r} />}</div>
+                          <div className="min-h-0 overflow-clip bg-ads-surface">{mounted.has(r.id) && <CampaignDetail row={r} showMargin={showMargin} />}</div>
                         </div>
                       </td>
                     </tr>
@@ -360,6 +455,7 @@ export function AdsCampaignTable({
               })}
             </TableBody>
           </Table>
+          </div>
           <DataTablePagination pathname={pathname} query={query} page={page} pageSize={size} total={total} />
         </>
       )}

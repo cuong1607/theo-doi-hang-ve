@@ -200,7 +200,7 @@ test("dashboard (real source): overview = SHOP facts, table = CAMPAIGN facts, ou
   assert.equal(c40.metrics.cpc, 300000 / 172, "campaign CPC = spend / clicks, not Shopee cpc (20000)");
   assert.equal(c40.topProducts.length, 1);
   assert.equal(d.statusCounts.closed + d.statusCounts.paused + d.statusCounts.ended + d.statusCounts.active + d.statusCounts.unknown, d.statusCounts.all);
-  assert.equal(d.insights.length, 0, "no demo insights in real mode");
+  assert.ok(d.alerts.every((a) => d.campaigns.some((r) => r.id === a.campaignId && r.status === "active")), "alerts come from the real running campaigns");
   assert.equal(d.sync.source, "shopee");
   assert.equal(d.sync.state, "fresh");
   assert.equal(d.sync.details?.length, 3);

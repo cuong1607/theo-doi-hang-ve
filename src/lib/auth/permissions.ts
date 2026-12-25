@@ -33,7 +33,7 @@ export const PERMISSIONS = {
   "product:view": ALL,
   "supplier:view": ALL,
   "channel:view": ALL, // sales-channel data (Shopee shops, orders, financials)
-  "cost:view": [], // retired: no role can enter or execute COGS operations
+  "cost:view": ADMIN, // COST-VIEW-1: read-only cost pages (latest purchase cost + the old ledger as history)
 
   // Day-to-day operations — admin + staff.
   "receipt:create": OPERATORS,
@@ -52,7 +52,7 @@ export const PERMISSIONS = {
   "notification:manage": ADMIN, // recipients, retry, test sends, report sends
   "integration:manage": ADMIN, // Zalo OA connect / test message
   "channel:manage": ADMIN, // shops, connections/tokens, sync config, backfill / repair / retry / cancel sync jobs
-  "cost:manage": [], // retired
+  "cost:manage": [], // retired: nobody can rebuild the ledger or restate order COGS
   "return:disposition": ADMIN, // SHOPEE-6: return disposition (restock moves stock + reverses COGS → profit)
   "payout:reconcile": ADMIN, // SHOPEE-7: payout reconciliation notes / mismatch resolution (never changes amounts)
 

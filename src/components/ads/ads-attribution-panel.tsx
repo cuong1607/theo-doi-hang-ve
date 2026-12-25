@@ -46,7 +46,7 @@ export function AdsAttributionPanel({ current, outside }: { current: AdsMetricVa
       </table>
       <p className="text-xs text-muted-foreground">Broad và Direct là cách Shopee quy đơn cho quảng cáo — không phải doanh thu hay tổng đơn của shop.</p>
 
-      <div className="rounded-xl border border-dashed border-ads-border bg-ads-surface p-3" data-slot="ads-outside-campaigns">
+      <div className="rounded-md border border-dashed border-ads-border bg-ads-surface p-3" data-slot="ads-outside-campaigns">
         <p className="flex items-center gap-1.5 text-sm font-medium">
           <Layers aria-hidden="true" className="size-4 text-ads-accent" />
           {OUTSIDE_LABEL}

@@ -53,6 +53,11 @@ async function open(page: Page, q = "") {
   await page.goto(ads(q), { timeout: 180_000 });
   await page.waitForSelector('[data-slot="ads-hero"]', { timeout: 180_000 });
 }
+/** The period box is one dropdown (Seller Center layout). */
+async function pickPeriod(page: Page, label: string) {
+  await page.getByRole("button", { name: /^Khoảng thời gian/ }).click();
+  await page.getByRole("menuitemradio", { name: label, exact: true }).click();
+}
 const waitUrl = (page: Page, re: RegExp) => page.waitForURL(re, { timeout: 60_000 });
 
 async function main() {
@@ -71,6 +76,8 @@ async function main() {
     page.on("console", (m) => {
       if (m.type() === "error") consoleErrors.push(`[${new URL(page.url()).pathname}${new URL(page.url()).search}] ${m.text()}`);
     });
+    // hydration errors are uncaught page errors, not console messages
+    page.on("pageerror", (e) => consoleErrors.push(`[${new URL(page.url()).pathname}${new URL(page.url()).search}] ${e}`));
     page.on("request", (r) => {
       if (/shopee\.(sg|vn|com)|shopeemobile|test-stable/i.test(r.url())) shopeeRequests.push(r.url());
     });
@@ -79,10 +86,10 @@ async function main() {
     console.log("Ads dashboard");
     await check("page loads: hero, fixture badge, sections", async () => {
       await open(page);
-      expect(await page.locator('[data-slot="ads-hero"]').getByRole("heading", { name: "Quảng cáo Shopee" }).isVisible(), "title");
-      expect(await page.getByText("Theo dõi chi phí, doanh thu và hiệu quả quảng cáo.").isVisible(), "subtitle");
+      expect(await page.locator('[data-slot="ads-hero"]').getByRole("heading", { name: "Dịch vụ Hiển thị Shopee" }).isVisible(), "title");
+      for (const slot of ["ads-today", "ads-attention"]) expect(await page.locator(`[data-slot="${slot}"]`).isVisible(), slot);
       expect((await page.getByText("Dữ liệu mẫu", { exact: true }).count()) >= 1, "fixture badge");
-      for (const id of ["ads-trend", "ads-insights", "ads-campaigns", "ads-top", "ads-efficiency", "ads-sync"]) expect(await page.locator(`#${id}`).isVisible(), id);
+      for (const id of ["ads-trend", "ads-alerts", "ads-campaigns", "ads-top", "ads-efficiency", "ads-sync"]) expect(await page.locator(`#${id}`).isVisible(), id);
       await page.screenshot({ path: path.join(SHOTS, "desktop-1440.png"), fullPage: true, caret: "initial", animations: "disabled" });
     });
 
@@ -93,54 +100,72 @@ async function main() {
       for (const legacy of ["Đơn hàng Shopee", "Hàng hoàn", "Giải ngân", "Đối soát", "Dòng tiền", "Đồng bộ Shopee", "Giá vốn"]) expect(!nav.includes(legacy), `legacy item ${legacy}`);
     });
 
-    await check("KPI cards: hero ROAS + 8 distinct metric cards, formatted vi-VN", async () => {
-      const hero = await page.locator('[data-slot="ads-hero-metric"]').innerText();
-      expect(/\d+,\d{2}x/.test(hero), `ROAS format: ${hero.slice(0, 40)}`);
-      const metrics = await page.locator('[data-slot="ads-metric-card"]').evaluateAll((els) => els.map((e) => e.getAttribute("data-metric")));
-      expect(metrics.join(",") === "spend,revenue,orders,clicks,impressions,ctr,cpc,acos", metrics.join(","));
-      const spend = await page.locator('[data-metric="spend"]').first().innerText();
-      expect(/triệu ₫|tỷ ₫/.test(spend), `spend compact: ${spend}`);
-      const cpc = await page.locator('[data-slot="ads-metric-card"][data-metric="cpc"]').innerText();
-      expect(/\d\.\d{3} ₫/.test(cpc), `cpc full: ${cpc}`);
-      const ctr = await page.locator('[data-slot="ads-metric-card"][data-metric="ctr"]').innerText();
-      expect(/\d,\d{2}%/.test(ctr), `ctr: ${ctr}`);
-      const colors = await page.locator('[data-slot="ads-metric-card"] [data-ads-icon] svg').evaluateAll((els) => els.map((e) => getComputedStyle(e).color));
-      expect(new Set(colors).size >= 7, `distinct icon colours: ${new Set(colors).size}`);
-      const tones = await page.locator("[data-delta-tone]").evaluateAll((els) => els.map((e) => e.getAttribute("data-delta-tone")));
-      return `delta tones ${[...new Set(tones)].join("/")}`;
+    await check("8 metric cards in Seller Center order, full vi-VN numbers, two on the chart by default", async () => {
+      const cards = page.locator('[data-slot="ads-metric-card"]');
+      const metrics = await cards.evaluateAll((els) => els.map((e) => e.getAttribute("data-metric")));
+      expect(metrics.join(",") === "impressions,clicks,ctr,orders,itemsSold,revenue,spend,roas", metrics.join(","));
+      const text = (m: string) => page.locator(`[data-slot="ads-metric-card"][data-metric="${m}"] [data-value]`).innerText();
+      expect(/^\d{1,3}(\.\d{3})+ ₫$/.test((await text("spend")).replace(/\u00a0/g, " ")), `spend full: ${await text("spend")}`);
+      expect(/^\d,\d{2}%$/.test(await text("ctr")), `ctr: ${await text("ctr")}`);
+      expect(/^\d+,\d{2}$/.test(await text("roas")), `roas: ${await text("roas")}`);
+      const on = await page.locator('[data-slot="ads-metric-card"][data-selected="true"]').evaluateAll((els) => els.map((e) => e.getAttribute("data-metric")));
+      expect(on.join(",") === "revenue,spend", `on chart: ${on.join(",")}`);
     });
 
-    await check("metric definition tooltip (ROAS / CTR)", async () => {
-      await page.getByRole("button", { name: "Định nghĩa CTR" }).hover();
-      await page.getByText("Lượt nhấp / Lượt hiển thị").waitFor({ timeout: 5000 });
+    await check("metric cards switch chart lines; colours stay with the metric; at most 4 lines", async () => {
+      const lines = () => page.locator("[data-line]").evaluateAll((els) => els.map((e) => `${e.getAttribute("data-line")}=${(e.querySelector("path") as SVGPathElement | null)?.style.stroke}`));
+      const before = await lines();
+      const card = (label: string) => page.getByRole("button", { name: new RegExp(`^${label}:`) });
+      await card("Số lượt click").click();
+      await card("Doanh số").click();
+      const after = await lines();
+      expect(after.length === 2 && after.includes(before.find((l) => l.startsWith("spend="))!), after.join(" "));
+      for (const l of ["Doanh số", "Đơn hàng", "Số lượt xem"]) await card(l).click();
+      expect((await lines()).length === 4, `max 4 lines: ${(await lines()).join(" ")}`);
+      await page.getByRole("button", { name: "Thêm chỉ số" }).click();
+      expect((await page.locator('[data-slot="ads-metric-card"]').count()) === 12, "12 cards");
+      await open(page);
+    });
+
+    await check("metric definition tooltip (Tỉ lệ click)", async () => {
+      const tip = page.getByText("Lượt nhấp / Lượt hiển thị");
+      // a hover that lands before hydration is lost: leave and hover again
+      for (let i = 0; i < 5 && !(await tip.isVisible()); i++) {
+        await page.mouse.move(5, 5);
+        await page.getByRole("button", { name: "Định nghĩa Tỉ lệ click" }).hover();
+        await tip.waitFor({ timeout: 1500 }).catch(() => {});
+      }
+      expect(await tip.isVisible(), "definition tooltip");
       await page.mouse.move(5, 5);
     });
 
     await check("date presets change the trend (7 → 30 days → hôm nay hourly)", async () => {
       const rows7 = await page.locator("#ads-trend details tbody tr").count();
       const before = await page.locator('[data-slot="ads-metric-card"][data-metric="spend"] [data-value]').getAttribute("data-value");
-      await page.getByRole("radio", { name: "30 ngày" }).click();
+      await pickPeriod(page, "30 ngày");
       await waitUrl(page, /period=30d/);
       await page.waitForFunction(() => document.querySelectorAll("#ads-trend details tbody tr").length === 30, null, { timeout: 30_000 });
       const after = await page.locator('[data-slot="ads-metric-card"][data-metric="spend"] [data-value]').getAttribute("data-value");
       expect(before !== after, "KPI value changed");
-      await page.getByRole("radio", { name: "Hôm nay" }).click();
+      await pickPeriod(page, "Hôm nay");
       await waitUrl(page, /period=today/);
-      await page.getByText("Theo giờ").waitFor({ timeout: 30_000 });
+      await page.getByRole("group", { name: /^Biểu đồ theo giờ/ }).first().waitFor({ timeout: 30_000 });
       const hourly = await page.locator("#ads-trend details tbody tr").count();
       expect(hourly >= 1 && hourly <= 24, `hourly rows ${hourly}`);
       return `7d=${rows7} rows, 30d=30, today=${hourly} hours`;
     });
 
-    await check("keyboard: ←/→ on the preset radiogroup moves the period", async () => {
-      await page.getByRole("radio", { name: "Hôm nay" }).focus();
-      await page.keyboard.press("ArrowRight");
+    await check("keyboard: the period menu opens, moves and selects without a mouse", async () => {
+      await page.getByRole("button", { name: /^Khoảng thời gian/ }).focus();
+      await page.keyboard.press("Enter");
+      await page.getByRole("menuitemradio", { name: "Hôm qua" }).waitFor({ timeout: 5000 });
+      for (let i = 0; i < 8 && (await page.evaluate(() => document.activeElement?.textContent)) !== "Hôm qua"; i++) await page.keyboard.press("ArrowDown");
+      await page.keyboard.press("Enter");
       await waitUrl(page, /period=yesterday/);
-      expect((await page.evaluate(() => document.activeElement?.textContent)) === "Hôm qua", "focus follows selection");
     });
 
     await check("custom range shows date inputs", async () => {
-      await page.getByRole("radio", { name: "Tùy chỉnh" }).click();
+      await pickPeriod(page, "Tùy chỉnh");
       await waitUrl(page, /period=custom/);
       await page.getByLabel("Từ ngày").waitFor({ timeout: 30_000 });
       expect(await page.getByLabel("Đến ngày").isVisible(), "to date");
@@ -172,7 +197,7 @@ async function main() {
       await open(page, "?period=30d&q=combo");
       expect((await page.locator("[data-campaign]").count()) === 2, "search 'combo' → 2 rows");
       await open(page, "?period=30d");
-      await page.locator('[data-slot="ads-campaign-table"] thead').getByRole("link", { name: /ROAS/ }).click();
+      await page.locator('[data-slot="ads-campaign-table"] thead').getByRole("link", { name: "ROAS", exact: true }).click();
       await waitUrl(page, /sort=roas/);
       await page.waitForFunction(() => document.querySelector('[data-slot="ads-campaign-table"] thead th[aria-sort]')?.textContent?.includes("ROAS"), null, { timeout: 30_000 });
       const first = await page.locator("[data-campaign]").first().innerText();
@@ -204,19 +229,42 @@ async function main() {
       return `open ${Math.round(h)}px → closed ${closed}px`;
     });
 
-    await check("chart: hover tooltip + series modes (ROAS target line)", async () => {
-      const svg = page.locator('[data-slot="ads-trend-chart"] svg[role="img"]');
+    await check("alerts: filter by kind, numbers + advice, link shows the campaign in the list", async () => {
+      await open(page, "?period=30d");
+      const panel = page.locator('[data-slot="ads-alerts"]');
+      const danger = panel.locator('[data-slot="ads-alert"]').first();
+      expect((await danger.getAttribute("data-severity")) === "danger", "most serious first");
+      await panel.getByRole("button", { name: /^Chưa có đơn/ }).click();
+      const rows = await panel.locator('[data-slot="ads-alert"]').allInnerTexts();
+      expect(rows.length >= 1 && rows.every((t) => t.includes("chưa ghi nhận đơn nào") && t.includes("Gợi ý:")), rows.join(" | ").slice(0, 160));
+      await panel.getByRole("link", { name: "Xem số liệu" }).first().click();
+      await waitUrl(page, /q=Discovery/);
+      await page.waitForFunction(() => [...document.querySelectorAll('[data-slot="campaign-name"]')].map((e) => e.textContent).join() === "Discovery - Combo Test", null, { timeout: 30_000 });
+      const btn = page.locator("[data-campaign] button[aria-expanded]").first();
+      await btn.click();
+      expect((await page.locator('[data-slot="ads-same-hours"], [data-detail-for]').first().innerText()).includes("cùng giờ hôm qua"), "same-hour block");
+      expect((await panel.getByRole("button", { name: /Áp dụng|Tối ưu/ }).count()) === 0, "advice only");
+    });
+
+    await check("chart: hover tooltip shows real values; one metric gets a real axis", async () => {
+      await open(page, "?period=30d");
+      const chart = page.locator('[data-slot="ads-trend-chart"]');
+      const svg = chart.locator('svg[role="img"]');
       await svg.scrollIntoViewIfNeeded();
       const box = await svg.boundingBox();
       expect(box, "chart svg");
-      await page.mouse.move(box.x + box.width * 0.6, box.y + box.height / 2);
-      await page.locator('[data-slot="ads-trend-chart"] .animate-ads-pop').waitFor({ timeout: 5000 });
-      const tip = await page.locator('[data-slot="ads-trend-chart"] .animate-ads-pop').innerText();
-      expect(tip.includes("Doanh số Broad") && tip.includes("Doanh số Direct") && tip.includes("Chi tiêu"), tip);
-      await page.getByRole("radio", { name: "ROAS Broad", exact: true }).click();
-      expect((await page.locator('[data-slot="ads-trend-chart"]').getAttribute("data-mode")) === "roas", "mode");
-      expect(await page.getByText(/Mục tiêu tham khảo 4,00x/).first().isVisible(), "target line label");
-      await page.getByRole("radio", { name: "Chi tiêu & Doanh số" }).click();
+      // the page was just loaded: a hover before hydration is lost, so move again until the tooltip shows
+      const tooltip = chart.locator('[data-slot="ads-chart-tooltip"]');
+      for (let i = 0; i < 40 && (await tooltip.count()) === 0; i++) {
+        await page.mouse.move(box.x + box.width * (0.6 + (i % 2) * 0.01), box.y + box.height / 2);
+        await page.waitForTimeout(250);
+      }
+      const tip = await tooltip.innerText({ timeout: 5000 });
+      expect(tip.includes("Doanh số") && tip.includes("Chi phí Dịch vụ Hiển thị") && tip.includes("₫"), tip);
+      expect((await chart.getAttribute("data-indexed")) === "true", "two metrics are indexed to their peak");
+      await page.getByRole("button", { name: /^Doanh số:/ }).click();
+      expect((await chart.getAttribute("data-indexed")) === "false", "one metric: real axis");
+      await page.getByRole("button", { name: /^Doanh số:/ }).click();
     });
 
     await check("refresh: old data stays, loading → success toast → 'vừa xong'", async () => {
@@ -236,7 +284,7 @@ async function main() {
       await sk.waitFor({ timeout: 10_000 });
       const bg = await sk.evaluate((e) => getComputedStyle(e).backgroundImage);
       expect(bg.includes("gradient"), "shimmer gradient");
-      await page.waitForSelector('[data-slot="ads-hero-metric"]', { timeout: 30_000 });
+      await page.waitForSelector('[data-slot="ads-metric-card"]', { timeout: 30_000 });
     });
 
     await check("empty state (?demo=empty) with CTA", async () => {
@@ -278,7 +326,7 @@ async function main() {
         (window as unknown as { __lt: number[] }).__lt = [];
         new PerformanceObserver((l) => l.getEntries().forEach((e) => (window as unknown as { __lt: number[] }).__lt.push(e.duration))).observe({ type: "longtask", buffered: false });
       });
-      await page.getByRole("radio", { name: "7 ngày" }).click();
+      await pickPeriod(page, "7 ngày");
       await waitUrl(page, /period=7d/);
       await page.waitForTimeout(800);
       const lt = await page.evaluate(() => (window as unknown as { __lt: number[] }).__lt);
@@ -300,11 +348,11 @@ async function main() {
       const delay = await rp.locator('[data-slot="ads-metric-card"]').nth(5).evaluate((e) => getComputedStyle(e).animationDelay);
       expect(parseFloat(hero) < 0.01, `hero animation ${hero}`);
       expect(delay === "0s", `card delay ${delay}`);
-      await rp.getByRole("radio", { name: "30 ngày" }).click();
+      await pickPeriod(rp, "30 ngày");
       await rp.waitForURL(/period=30d/);
-      // value is final immediately (no intermediate frames)
-      const shown = await rp.locator('[data-slot="ads-metric-card"][data-metric="orders"] [data-value] > span[aria-hidden="true"]').first().innerText();
-      const target = await rp.locator('[data-slot="ads-metric-card"][data-metric="orders"] [data-value] > .sr-only').first().innerText();
+      const value = rp.locator('[data-slot="ads-metric-card"][data-metric="orders"] [data-value]');
+      const shown = await value.innerText();
+      const target = Number(await value.getAttribute("data-value")).toLocaleString("vi-VN");
       await rctx.close();
       expect(shown === target, `reduced motion shows the final value at once (${shown} vs ${target})`);
       return `hero ${hero}, delay ${delay}, orders ${shown} = ${target}`;
@@ -323,14 +371,16 @@ async function main() {
         expect(overflow <= 1, `page overflows by ${overflow}px`);
         await page.screenshot({ path: path.join(SHOTS, `${vp.name}.png`), fullPage: true, caret: "initial", animations: "disabled" });
         if (vp.width < 640) {
-          const snap = await page.locator('[data-slot="ads-metric-card"]').first().evaluate((e) => getComputedStyle(e.parentElement!).scrollSnapType);
-          expect(snap.includes("x"), `KPI swipe snap: ${snap}`);
+          const nameCell = await page.locator("[data-campaign] td").first().evaluate((e) => e.getBoundingClientRect().width);
+          expect(nameCell < vp.width * 0.8, `metric columns peek in next to the name column (${nameCell}px)`);
           const table = await page.locator('[data-slot="table-container"]').evaluate((e) => e.scrollWidth > e.clientWidth);
           expect(table, "table scrolls horizontally inside its container");
+          const cut = await page.locator('[data-slot="ads-metric-card"] [data-value]').evaluateAll((els) => els.filter((e) => e.scrollWidth > e.clientWidth).map((e) => e.textContent));
+          expect(cut.length === 0, `KPI values are not cut off: ${cut.join(", ")}`);
         }
-        if (vp.width >= 640 && vp.width < 1024) {
+        if (vp.width < 1024) {
           const cols = await page.locator('[data-slot="ads-metric-card"]').first().evaluate((e) => getComputedStyle(e.parentElement!).gridTemplateColumns.split(" ").length);
-          expect(cols === 2, `tablet KPI columns ${cols}`);
+          expect(cols === 2, `KPI columns ${cols}`);
         }
       });
     }

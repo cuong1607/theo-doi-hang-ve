@@ -60,6 +60,7 @@ export const APP_NAV: Record<AppId, NavGroup[]> = {
         { title: "Hóa đơn", href: "/invoices", icon: "file-text" },
         { title: "Công nợ NCC", href: "/debts", icon: "wallet" },
         { title: "Lịch sử thanh toán", href: "/payments", icon: "receipt" },
+        { title: "Giá vốn", href: "/inventory/costs", icon: "calculator", permission: "cost:view" },
         // Retired Shopee accounting modules (SHOPEE-ADS-0) — only listed if SHOPEE_LEGACY_MODULES_ENABLED is ever on again.
         { title: "Đơn hàng Shopee", href: "/shopee/orders", icon: "shopping-bag", permission: "channel:view", flag: "legacy" },
         { title: "Doanh thu & lợi nhuận", href: "/shopee/analytics/profitability", icon: "trending-up", permission: "channel:view", flag: "legacy" },
@@ -84,6 +85,7 @@ export const APP_NAV: Record<AppId, NavGroup[]> = {
         { title: "Quảng cáo", href: "/shopee/ads", icon: "megaphone", permission: "channel:view", flag: "shopeeAds" },
         { title: "Phân tích sản phẩm", href: "/shopee/product-analytics", icon: "chart", permission: "channel:view", flag: "shopeeAds" },
         { title: "Sản phẩm cần chú ý", href: "/shopee/product-analytics?health=ATTENTION", icon: "siren", permission: "channel:view", flag: "shopeeAds" },
+        { title: "Phí sàn & lãi", href: "/shopee/margins", icon: "calculator", permission: "cost:view", flag: "shopeeAds" },
       ],
     },
     // PA-4: live only with AI_PRODUCT_ANALYST_ENABLED + _WEB_ENABLED for the rollout roles

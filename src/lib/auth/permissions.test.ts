@@ -10,7 +10,7 @@ import { safeNextPath } from "./redirect.ts";
 const APP_ENTRY: Permission[] = ["app:accounting", "app:shopee", "app:creative", "app:marketing"];
 
 const EXPECTED: Record<Role, Permission[]> = {
-  admin: (Object.keys(PERMISSIONS) as Permission[]).filter((p) => p !== "cost:view" && p !== "cost:manage"),
+  admin: (Object.keys(PERMISSIONS) as Permission[]).filter((p) => p !== "cost:manage"),
   staff: [
     "dashboard:view", "receipt:view", "invoice:view", "outstanding:view", "debt:view", "payment:view",
     "product:view", "supplier:view", "channel:view", "receipt:create", "receipt:edit", "invoice:create", "invoice:edit",

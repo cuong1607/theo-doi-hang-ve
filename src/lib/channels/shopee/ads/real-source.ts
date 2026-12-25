@@ -22,8 +22,11 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { addDays, daysBetween } from "../../../analytics/periods.ts";
 import { mapWithConcurrency } from "../../core/time-windows.ts";
+import { loadLatestMargins } from "../margins/store.ts";
+import { campaignMargin, indexMargins, type AdsMarginIndex } from "./campaign-margin.ts";
+import { buildAdsAlerts } from "./alerts.ts";
 import { adsPreviousRange } from "./filters.ts";
-import { adsHourlyReconciliation, buildAdsIntraday, loadAdsHourlyReconciliation, loadAdsShopHourly, unavailableIntraday } from "./hourly.ts";
+import { adsHourlyReconciliation, buildAdsIntraday, loadAdsHourlyReconciliation, loadAdsShopHourly, mapCampaignSameHours, unavailableIntraday, type AdsCampaignSameHoursRow } from "./hourly.ts";
 import { adsProductThumbnailUrl, mapAdsCampaignStatus, mapAdsCampaignType } from "./mapper.ts";
 import { addTotals, deriveMetrics, subtractTotals, ZERO_TOTALS } from "./metrics.ts";
 import { ADS_SYNC_TYPES } from "./read-only-policy.ts";
@@ -50,6 +53,7 @@ interface ShopDailyRow {
   broad_order: Num;
   direct_gmv: Num;
   broad_gmv: Num;
+  broad_item_sold?: Num;
 }
 
 interface CampaignAggRow extends Omit<ShopDailyRow, "report_date"> {
@@ -63,6 +67,7 @@ interface CampaignAggRow extends Omit<ShopDailyRow, "report_date"> {
   provider_placement: string | null;
   daily_budget: Num;
   roas_target: Num;
+  provider_end_at?: string | null;
   item_ids: string[] | null;
   daily: Array<{ d: string; e: Num; g: Num }> | null;
   /** ADS-3A.2 (migration 00068): advertised items' metadata; absent on an older RPC. */
@@ -143,13 +148,14 @@ export function totalsOf(rows: Array<Omit<ShopDailyRow, "report_date">>): AdsTot
         directOrders: n(r.direct_order),
         clicks: n(r.clicks),
         impressions: n(r.impression),
+        itemsSold: n(r.broad_item_sold ?? null),
       }),
     ZERO_TOTALS,
   );
 }
 
 const SPARK_KEYS: Array<keyof AdsMetricValues> = [
-  "spend", "revenue", "orders", "directRevenue", "directOrders", "clicks", "impressions",
+  "spend", "revenue", "orders", "directRevenue", "directOrders", "clicks", "impressions", "itemsSold",
   "roas", "acos", "ctr", "cpc", "conversionRate", "directRoas", "directAcos", "directConversionRate",
 ];
 
@@ -159,9 +165,12 @@ export class RealAdsDashboardSource implements AdsDashboardSource {
   readonly kind = "shopee" as const;
   private readonly db: SupabaseClient;
   private readonly now: () => Date;
+  private readonly withMargins: boolean;
 
-  constructor(db: SupabaseClient, opts: { now?: () => Date } = {}) {
+  /** margins: product margins are cost data — only for viewers allowed to see costs. */
+  constructor(db: SupabaseClient, opts: { now?: () => Date; margins?: boolean } = {}) {
     this.db = db;
+    this.withMargins = opts.margins ?? false;
     this.now = opts.now ?? (() => new Date());
   }
 
@@ -195,21 +204,42 @@ export class RealAdsDashboardSource implements AdsDashboardSource {
     const shopIds = selected.map((s) => s.id);
     const prevRange = adsPreviousRange(filters);
 
-    // three independent reads, bounded fan-out (repo rule: no Promise.all in Shopee code)
-    const [curDaily, prevDaily, campaignAgg] = (await mapWithConcurrency<() => Promise<unknown[]>, unknown[]>(
+    // "Hôm nay" is partial: no campaign-level comparison with a full yesterday → the read is skipped
+    const comparable = filters.preset !== "today";
+    // independent reads, bounded fan-out (repo rule: no Promise.all in Shopee code)
+    const tz = selected[0]?.timezone || "Asia/Ho_Chi_Minh";
+    const today = shopToday(now, tz);
+    const currentHour = shopHour(now, tz);
+    let campaignHours: AdsDashboardData["campaignHours"] = "ok";
+    // ADS-ALERTS-1: an unreadable same-hour layer never breaks the page (alerts of the period still work)
+    const sameHoursRead = async (): Promise<AdsCampaignSameHoursRow[]> => {
+      try {
+        const rows = await this.rpc<AdsCampaignSameHoursRow>("ads_dashboard_campaign_same_hours", { p_shop_ids: shopIds, p_today: today, p_current_hour: currentHour, p_timezone: tz }, "campaign_id");
+        if (!rows.length) campaignHours = "empty";
+        return rows;
+      } catch (err) {
+        campaignHours = "unavailable";
+        const cause = err instanceof AdsDataUnavailableError && err.cause instanceof Error ? err.cause : err;
+        console.warn(JSON.stringify({ source: "ads-dashboard", event: "campaign_same_hours_unavailable", message: cause instanceof Error ? cause.message.slice(0, 200) : String(cause).slice(0, 200) }));
+        return [];
+      }
+    };
+    const [curDaily, prevDaily, campaignAgg, prevCampaignAgg, sameHours] = (await mapWithConcurrency<() => Promise<unknown[]>, unknown[]>(
       [
         () => this.rpc<ShopDailyRow>("ads_dashboard_shop_daily", { p_shop_ids: shopIds, p_from: filters.from, p_to: filters.to }, "report_date"),
         () => this.rpc<ShopDailyRow>("ads_dashboard_shop_daily", { p_shop_ids: shopIds, p_from: prevRange.from, p_to: prevRange.to }, "report_date"),
         () => this.rpc<CampaignAggRow>("ads_dashboard_campaigns", { p_shop_ids: shopIds, p_from: filters.from, p_to: filters.to }, "campaign_id"),
+        () => (comparable ? this.rpc<CampaignAggRow>("ads_dashboard_campaigns", { p_shop_ids: shopIds, p_from: prevRange.from, p_to: prevRange.to }, "campaign_id") : Promise.resolve([])),
+        sameHoursRead,
       ],
       3,
       (read) => read(),
-    )) as [ShopDailyRow[], ShopDailyRow[], CampaignAggRow[]];
+    )) as [ShopDailyRow[], ShopDailyRow[], CampaignAggRow[], CampaignAggRow[], AdsCampaignSameHoursRow[]];
 
     // ---- overview + trend: SHOP-LEVEL facts only
     const current = deriveMetrics(totalsOf(curDaily));
     // "Hôm nay" vs a FULL yesterday would mislead (today is partial, no hourly data stored) → no comparison.
-    const previous = deriveMetrics(filters.preset === "today" ? ZERO_TOTALS : totalsOf(prevDaily));
+    const previous = deriveMetrics(comparable ? totalsOf(prevDaily) : ZERO_TOTALS);
     const byDate = new Map(curDaily.map((r) => [String(r.report_date).slice(0, 10), r]));
     const days = Array.from({ length: Math.max(1, daysBetween(filters.from, filters.to)) }, (_, i) => addDays(filters.from, i));
     const granularity: AdsDashboardData["granularity"] = days.length > 92 ? "week" : "day";
@@ -239,6 +269,20 @@ export class RealAdsDashboardSource implements AdsDashboardSource {
     // ---- campaign table: CAMPAIGN-LEVEL facts only
     const shopName = new Map(shops.map((s) => [s.id, s.shop_name]));
     const dayKeys = new Set(days);
+    const prevByCampaign = new Map(prevCampaignAgg.map((c) => [c.campaign_id, c]));
+    const sameHoursByCampaign = new Map(sameHours.map((h) => [h.campaign_id, mapCampaignSameHours(h, currentHour)]));
+    // MARGIN-1: optional layer, never breaks the page (e.g. code deployed before migration 00091)
+    let margins: AdsDashboardData["margins"];
+    let marginIndex: AdsMarginIndex = new Map();
+    if (this.withMargins) {
+      try {
+        marginIndex = indexMargins(await loadLatestMargins(this.db, shopIds));
+        margins = marginIndex.size ? "ok" : "empty";
+      } catch (err) {
+        margins = "unavailable";
+        console.warn(JSON.stringify({ source: "ads-dashboard", event: "margins_unavailable", message: err instanceof Error ? err.message.slice(0, 200) : String(err).slice(0, 200) }));
+      }
+    }
     // ADS-3A.2.1: pure string derivation per row — no extra query
     const thumbTn = getAdsSyncConfig().productThumbnailTnEnabled;
     const allRows: AdsCampaignRow[] = campaignAgg.map((c) => {
@@ -263,6 +307,10 @@ export class RealAdsDashboardSource implements AdsDashboardSource {
         // budget of the days the campaign actually spent (daily cap verified)
         periodBudget: dailyBudget !== null && activeDays > 0 ? dailyBudget * activeDays : null,
         metrics,
+        previous: prevByCampaign.has(c.campaign_id) ? deriveMetrics(totalsOf([prevByCampaign.get(c.campaign_id)!])) : null,
+        sameHours: sameHoursByCampaign.get(c.campaign_id) ?? null,
+        margin: campaignMargin(marginIndex, c.shop_id, items),
+        endAt: c.provider_end_at,
         trend: granularity === "day" ? days.filter((d) => dayKeys.has(d)).map((d) => ({ label: dayLabel(d), spend: dailyByDate.get(d)?.e ?? 0, revenue: dailyByDate.get(d)?.g ?? 0 })) : [],
         // Shopee reports metrics per CAMPAIGN, not per item: per-product numbers only when the campaign has exactly one item
         topProducts: items.map((itemId) => ({
@@ -298,7 +346,9 @@ export class RealAdsDashboardSource implements AdsDashboardSource {
       trend,
       campaigns,
       statusCounts,
-      insights: [],
+      alerts: buildAdsAlerts(allRows, filters, today),
+      campaignHours,
+      margins,
       sync: await this.syncStatus(shopIds, selected, filters, now),
       intraday: await this.intraday(shopIds, selected, now),
       generatedAt: now.toISOString(),

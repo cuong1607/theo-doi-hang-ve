@@ -1,33 +1,33 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { Activity, Clock, Gauge, Lightbulb, Link2, ListOrdered, Trophy, Unplug } from "lucide-react";
+import { Unplug } from "lucide-react";
 
 import { hasPermission } from "@/lib/auth/permissions";
 import { requirePermission } from "@/lib/auth/session";
 import { formatAdsRange, parseAdsDemo, parseAdsFilters, parseAdsTableQuery, queryCampaigns } from "@/lib/channels/shopee/ads/filters";
-import { adsDeltaPercent } from "@/lib/channels/shopee/ads/metrics";
+import { buildPerformance } from "@/lib/channels/shopee/ads/performance";
 import { AdsDataUnavailableError, FixtureAdsDashboardSource } from "@/lib/channels/shopee/ads/source";
 import { RealAdsDashboardSource } from "@/lib/channels/shopee/ads/real-source";
 import { loadAdsSyncOverview, type AdsShopSyncOverview } from "@/lib/channels/shopee/ads/schedule";
 import { getAdsSyncConfig } from "@/lib/channels/shopee/ads/sync";
 import { AdsAutoSyncPanel } from "@/components/ads/ads-auto-sync-panel";
 import { formatDateTime } from "@/lib/ui/format";
+import { AdsAccountRow } from "@/components/ads/ads-account-row";
+import { AdsAlertsPanel } from "@/components/ads/ads-alerts-panel";
 import { AdsAttributionPanel } from "@/components/ads/ads-attribution-panel";
 import type { AdsDashboardData } from "@/lib/channels/shopee/ads/view-models";
 import { getShopeeFlags } from "@/lib/feature-flags";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { AdsCampaignTable } from "@/components/ads/ads-campaign-table";
 import { AdsBudgetUsage, AdsEfficiencyCard } from "@/components/ads/ads-efficiency-card";
-import { AdsFilterBar } from "@/components/ads/ads-filter-bar";
-import { AdsInsightCard } from "@/components/ads/ads-insight-card";
-import { AdsHeroMetric, AdsMetricCard } from "@/components/ads/ads-metric-card";
+import { AdsPeriodControl } from "@/components/ads/ads-filter-bar";
 import { AdsPageHeader } from "@/components/ads/ads-page-header";
+import { AdsPerformancePanel } from "@/components/ads/ads-performance-panel";
 import { AdsRefreshProvider, AdsSyncStatus } from "@/components/ads/ads-refresh";
 import { AdsSection } from "@/components/ads/ads-section";
 import { AdsErrorState } from "@/components/ads/ads-error-state";
 import { AdsEmptyState } from "@/components/ads/ads-states";
 import { AdsTopCampaigns } from "@/components/ads/ads-top-campaigns";
-import { AdsTrendChart } from "@/components/ads/ads-trend-chart";
 import { AdsIntradayChart } from "@/components/ads/ads-intraday-chart";
 
 export const dynamic = "force-dynamic";
@@ -35,10 +35,8 @@ export const dynamic = "force-dynamic";
 const PATH = "/shopee/ads";
 const QUERY_KEYS = ["period", "from", "to", "shop", "status", "type", "q", "sort", "dir", "demo"] as const;
 
-/** Secondary KPI cards, in display order (ROAS is the hero card). */
-const CARDS = ["spend", "revenue", "orders", "clicks", "impressions", "ctr", "cpc", "acos"] as const;
-
-// SHOPEE-ADS-UI-1 / 1B: the Ads dashboard. Data comes from an AdsDashboardSource:
+// The Ads dashboard, laid out like Seller Center's "Dịch vụ Hiển thị Shopee":
+// header → 3 cards → "Hiệu quả" (cards + chart) → campaign list → deeper analysis → sync. Data comes from an AdsDashboardSource:
 //   SHOPEE_ADS_DATA_SOURCE=fixture (default)  FixtureAdsDashboardSource
 //     (?demo=empty|error|unsynced|large|slow switches fixture states for QA)
 //   SHOPEE_ADS_DATA_SOURCE=real               RealAdsDashboardSource — canonical
@@ -58,7 +56,7 @@ export default async function ShopeeAdsPage({ searchParams }: { searchParams: Pr
 
   let data: AdsDashboardData | null = null;
   try {
-    data = await (real ? new RealAdsDashboardSource(createAdminClient()) : new FixtureAdsDashboardSource({ scenario: demo })).load(filters);
+    data = await (real ? new RealAdsDashboardSource(createAdminClient(), { margins: hasPermission(auth.profile.role, "cost:view") }) : new FixtureAdsDashboardSource({ scenario: demo })).load(filters);
   } catch (e) {
     if (!(e instanceof AdsDataUnavailableError)) throw e;
     console.warn(JSON.stringify({ source: "ads-dashboard", event: "load_failed", message: e.cause instanceof Error ? e.cause.message.slice(0, 200) : null }));
@@ -89,17 +87,13 @@ export default async function ShopeeAdsPage({ searchParams }: { searchParams: Pr
 
   return (
     <AdsRefreshProvider mode={real ? "real" : "fixture"} shop={data?.filters.shop ?? filters.shop} stamp={data?.sync.stamp ?? null}>
-      <div data-ads-root className="space-y-5">
-        <AdsPageHeader preset={filters.preset} rangeLabel={formatAdsRange(filters.from, filters.to)} canManage={canManage} sync={sync} serverNow={serverNow} />
-
-        <div className="animate-ads-rise" style={{ "--ads-delay": "50ms" } as React.CSSProperties}>
-          <AdsFilterBar filters={filters} shops={data?.shops ?? []} />
-        </div>
+      <div data-ads-root className="ads-canvas space-y-4">
+        <AdsPageHeader shops={data?.shops ?? []} shop={data?.filters.shop ?? filters.shop} canManage={canManage} sync={sync} serverNow={serverNow} />
 
         {!data ? (
           <AdsErrorState />
         ) : data.statusCounts.all === 0 && !table.q ? (
-          <AdsSection title="Tổng quan" icon={Activity} delay={100}>
+          <AdsSection title="Hiệu quả" actions={<AdsPeriodControl filters={filters} />}>
             {data.sync.state === "never" ? (
               <AdsEmptyState
                 icon={Unplug}
@@ -123,15 +117,12 @@ export default async function ShopeeAdsPage({ searchParams }: { searchParams: Pr
             )}
           </AdsSection>
         ) : (
-          <Dashboard data={data} table={table} query={query} real={real} />
+          <Dashboard data={data} table={table} query={query} real={real} connected={connectedShops} liveShops={liveShops.length} />
         )}
 
         <AdsSection
           id="ads-sync"
           title="Nguồn dữ liệu & kết nối"
-          icon={Link2}
-          iconClass="bg-ads-accent/12 text-ads-accent-text"
-          delay={300}
           actions={
             canManage ? (
               <Link href="/settings/shopee" className="text-sm font-medium text-ads-primary-text hover:underline focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none">
@@ -178,69 +169,29 @@ export default async function ShopeeAdsPage({ searchParams }: { searchParams: Pr
   );
 }
 
-function Dashboard({ data, table, query, real }: { data: AdsDashboardData; table: ReturnType<typeof parseAdsTableQuery>; query: Record<string, string | undefined>; real: boolean }) {
-  const { current: cur, previous: prev, spark, budget } = data.overview;
-  const revenueDelta = adsDeltaPercent(cur.revenue, prev.revenue);
+function Dashboard({ data, table, query, real, connected, liveShops }: { data: AdsDashboardData; table: ReturnType<typeof parseAdsTableQuery>; query: Record<string, string | undefined>; real: boolean; connected: number; liveShops: number }) {
+  const { current: cur, budget } = data.overview;
   const paged = queryCampaigns(data.campaigns, table);
 
   return (
     <>
-      {data.sync.todayPartial && (
-        <p role="status" data-slot="ads-today-partial" className="rounded-lg border border-warning/30 bg-warning-soft px-3 py-2 text-sm text-warning-text">
-          Hôm nay — dữ liệu có thể chưa hoàn tất{real && data.filters.preset === "today" ? " (không so sánh với cả ngày hôm qua)" : ""}.
-        </p>
-      )}
-      <section aria-label="Chỉ số chính" data-refresh-dim className="grid gap-3 transition-opacity duration-(--ads-dur-normal) sm:grid-cols-2 lg:grid-cols-4">
-        <AdsHeroMetric value={cur.roas} previous={prev.roas} spark={spark.roas} revenue={cur.revenue} spend={cur.spend} className="sm:col-span-2 lg:row-span-2" />
-        {/* Mobile: swipeable snap row; tablet: 2-col grid; desktop: joins the parent grid. */}
-        <div className="-mx-4 flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-1 [scrollbar-width:none] sm:col-span-2 sm:mx-0 sm:grid sm:grid-cols-2 sm:overflow-visible sm:px-0 sm:pb-0 lg:contents">
-          {CARDS.map((k, i) => (
-            <AdsMetricCard
-              key={k}
-              metric={k}
-              value={cur[k]}
-              previous={prev[k]}
-              spark={spark[k]}
-              revenueDelta={k === "spend" ? revenueDelta : undefined}
-              delay={80 + i * 25}
-              className="w-[72%] shrink-0 snap-start sm:w-auto"
-            />
-          ))}
-        </div>
-      </section>
+      <AdsAccountRow data={data} pathname={PATH} query={query} connected={connected} liveShops={liveShops} />
 
-      <div className="grid gap-5 xl:grid-cols-3">
-        <AdsSection id="ads-trend" title="Xu hướng hiệu quả" description={data.granularity === "hour" ? "Theo giờ" : data.granularity === "week" ? "Theo tuần" : "Theo ngày"} icon={Activity} delay={150} className="xl:col-span-2">
-          <AdsTrendChart points={data.trend} granularity={data.granularity} />
-        </AdsSection>
-        {real ? (
-          // real data: no demo insights — Broad vs Direct + the shop-vs-campaigns remainder instead
-          <AdsSection id="ads-attribution" title="Broad & Direct" description="Cách Shopee quy doanh số cho quảng cáo" icon={Lightbulb} iconClass="bg-ads-secondary/12 text-ads-secondary-text" delay={190}>
-            <AdsAttributionPanel current={cur} outside={data.overview.outsideProductCampaigns} />
-          </AdsSection>
-        ) : (
-          <AdsSection id="ads-insights" title="Gợi ý & cảnh báo" description="Gợi ý mẫu — chưa phải hệ thống khuyến nghị" icon={Lightbulb} iconClass="bg-ads-secondary/12 text-ads-secondary-text" delay={190}>
-            {data.insights.length === 0 ? (
-              <AdsEmptyState compact title="Không có gì cần chú ý." description="Các chỉ số đang ổn định so với kỳ trước." />
-            ) : (
-              <ul className="space-y-2.5">
-                {data.insights.map((ins, i) => (
-                  <AdsInsightCard key={ins.id} insight={ins} delay={220 + i * 40} />
-                ))}
-              </ul>
-            )}
-          </AdsSection>
+      <AdsSection id="ads-trend" title="Hiệu quả" actions={<AdsPeriodControl filters={data.filters} />}>
+        {data.sync.todayPartial && (
+          <p role="status" data-slot="ads-today-partial" className="mb-4 rounded-sm bg-warning-soft px-3 py-2 text-sm text-warning-text">
+            Hôm nay — dữ liệu có thể chưa hoàn tất.
+          </p>
         )}
-      </div>
+        <AdsPerformancePanel perf={buildPerformance(data)} current={cur} />
+      </AdsSection>
 
-      {real && data.intraday ? (
-        // ADS-3A.1: intraday breakdown of TODAY (shop hourly facts); the KPIs above stay daily facts
-        <AdsSection id="ads-intraday" title="Hôm nay theo giờ" description={`00h → ${String(data.intraday.currentHour).padStart(2, "0")}h, dữ liệu cấp shop`} icon={Clock} iconClass="bg-metric-spend/12 text-metric-spend-text" delay={200}>
-          <AdsIntradayChart data={data.intraday} serverNow={data.generatedAt} />
-        </AdsSection>
-      ) : null}
+      {/* ADS-ALERTS-1: rules on real numbers, advisory only */}
+      <AdsSection id="ads-alerts" title="Cảnh báo chiến dịch" description="Chỉ xét chiến dịch đang chạy. Đây là dấu hiệu từ số liệu để kiểm tra thêm, không phải kết luận nguyên nhân.">
+        <AdsAlertsPanel alerts={data.alerts} campaignHours={data.campaignHours} pathname={PATH} query={query} />
+      </AdsSection>
 
-      <AdsSection id="ads-campaigns" title="Tổng quan chiến dịch" description={`${data.statusCounts.all} chiến dịch có hoạt động trong kỳ`} icon={ListOrdered} delay={220}>
+      <AdsSection id="ads-campaigns" title="Danh sách Dịch vụ Hiển thị Sản phẩm" description={`${data.statusCounts.all} chiến dịch có hoạt động trong kỳ${data.filters.preset === "today" && data.campaignHours === "ok" ? ". Tỉ lệ % dưới mỗi số so các giờ đã xong với cùng giờ hôm qua." : ""}`}>
         <AdsCampaignTable
           rows={paged.rows}
           total={paged.total}
@@ -250,23 +201,48 @@ function Dashboard({ data, table, query, real }: { data: AdsDashboardData; table
           desc={table.desc}
           q={table.q}
           status={data.filters.status}
+          type={data.filters.type}
           statusCounts={data.statusCounts}
           pathname={PATH}
           query={query}
+          preset={data.filters.preset}
+          showMargin={data.margins === "ok"}
         />
+        {data.margins && data.margins !== "ok" ? (
+          <p data-slot="ads-margins-missing" className="mt-3 text-sm text-muted-foreground">
+            {data.margins === "empty" ? "Chưa có ROAS hòa vốn cho shop đang xem. " : "Chưa đọc được số liệu lãi. "}
+            <Link href="/shopee/margins" className="text-info-text hover:underline focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none">
+              {data.margins === "empty" ? "Tải file Đơn hàng của Salework" : "Mở trang Phí sàn & lãi"}
+            </Link>
+          </p>
+        ) : null}
       </AdsSection>
 
-      <div className="grid gap-5 xl:grid-cols-2">
-        <AdsSection id="ads-top" title="Chiến dịch nổi bật" icon={Trophy} iconClass="bg-metric-cpc/14 text-metric-cpc-text" delay={250}>
+      {real && data.intraday ? (
+        // ADS-3A.1: intraday breakdown of TODAY (shop hourly facts); the KPIs above stay daily facts
+        <AdsSection id="ads-intraday" title="Hôm nay theo giờ" description={`00h → ${String(data.intraday.currentHour).padStart(2, "0")}h, dữ liệu cấp shop`}>
+          <AdsIntradayChart data={data.intraday} serverNow={data.generatedAt} />
+        </AdsSection>
+      ) : null}
+
+      {real ? (
+        // Broad vs Direct + the shop-vs-campaigns remainder
+        <AdsSection id="ads-attribution" title="Broad & Direct" description="Cách Shopee quy doanh số cho quảng cáo. “Doanh số” và “Đơn hàng” ở trên là Broad.">
+          <AdsAttributionPanel current={cur} outside={data.overview.outsideProductCampaigns} />
+        </AdsSection>
+      ) : null}
+
+      <div className="grid gap-4 xl:grid-cols-2">
+        <AdsSection id="ads-top" title="Chiến dịch nổi bật">
           <AdsTopCampaigns rows={data.campaigns} pathname={PATH} query={query} />
         </AdsSection>
-        <AdsSection id="ads-efficiency" title="Hiệu quả" description="So với mục tiêu tham khảo" icon={Gauge} iconClass="bg-metric-roas/12 text-metric-roas-text" delay={280}>
+        <AdsSection id="ads-efficiency" title="So với mục tiêu tham khảo">
           <div className="grid gap-2.5 sm:grid-cols-2">
-            <AdsEfficiencyCard metric="roas" value={cur.roas} delay={300} />
-            <AdsEfficiencyCard metric="acos" value={cur.acos} delay={330} />
-            <AdsEfficiencyCard metric="ctr" value={cur.ctr} delay={360} />
-            <AdsEfficiencyCard metric="cpc" value={cur.cpc} delay={390} />
-            <AdsEfficiencyCard metric="conversionRate" value={cur.conversionRate} delay={420} />
+            <AdsEfficiencyCard metric="roas" value={cur.roas} />
+            <AdsEfficiencyCard metric="acos" value={cur.acos} />
+            <AdsEfficiencyCard metric="ctr" value={cur.ctr} />
+            <AdsEfficiencyCard metric="cpc" value={cur.cpc} />
+            <AdsEfficiencyCard metric="conversionRate" value={cur.conversionRate} />
             <AdsBudgetUsage spend={cur.spend} budget={budget} />
           </div>
         </AdsSection>

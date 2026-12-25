@@ -382,11 +382,11 @@ test("34–36: only the server can run the engine; permission matrix", async () 
   }
   const ins = await anon.from("inventory_cost_ledger").insert({ product_id: productIds[0], event_type: "adjustment_in", source_type: "manual_adjustment", event_time: new Date().toISOString(), order_key: "x", quantity_change: 1, unit_cost: 1 });
   assert.ok(ins.error, "no direct ledger writes");
-  assert.equal(hasPermission("viewer", "cost:view"), true);
-  assert.equal(hasPermission("staff", "cost:view"), true);
+  assert.equal(hasPermission("viewer", "cost:view"), false);
+  assert.equal(hasPermission("staff", "cost:view"), false);
   assert.equal(hasPermission("staff", "cost:manage"), false);
   assert.equal(hasPermission("viewer", "cost:manage"), false);
-  assert.equal(hasPermission("admin", "cost:manage"), true);
+  assert.equal(hasPermission("admin", "cost:manage"), false);
 });
 
 test("inventory-out status rule: TS mirror == DB rule", async () => {

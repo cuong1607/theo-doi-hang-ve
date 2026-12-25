@@ -75,6 +75,7 @@
   --color-metric-acos-text: var(--metric-acos-text);
   --color-metric-cr: var(--metric-cr);
   --color-metric-cr-text: var(--metric-cr-text);
+  --shadow-ads: 0 1px 4px 0 rgb(0 0 0 / 0.08);
   --ease-ads: cubic-bezier(0.22, 1, 0.36, 1);
   /* APP-SHELL-1 per-app accent (set by [data-app], see below) */
   --color-app-accent: var(--app-accent);
@@ -154,25 +155,30 @@
   --sidebar-border: oklch(0.87 0.022 355);
   --sidebar-ring: oklch(0.6 0.17 355);
 
-  /* SHOPEE-ADS-UI-1: warm coral primary, violet secondary, cyan accent. */
-  --ads-primary: oklch(0.67 0.19 37);
-  --ads-primary-text: oklch(0.5 0.17 35);
+  /* Ads module = Seller Center look: Shopee orange, white cards, neutral grey canvas. */
+  --ads-primary: oklch(0.645 0.205 33);
+  --ads-primary-text: oklch(0.53 0.19 32);
   --ads-secondary: oklch(0.57 0.2 295);
   --ads-secondary-text: oklch(0.46 0.19 295);
   --ads-accent: oklch(0.68 0.13 222);
   --ads-accent-text: oklch(0.46 0.11 228);
-  --ads-surface: oklch(0.992 0.006 45);
-  --ads-surface-strong: oklch(0.972 0.016 40);
-  --ads-border: oklch(0.9 0.028 40);
-  --ads-muted: oklch(0.5 0.03 40);
+  --ads-surface: oklch(0.975 0 0);
+  --ads-surface-strong: oklch(0.965 0 0);
+  --ads-border: oklch(0.915 0 0);
+  --ads-muted: oklch(0.5 0 0);
+  /* "Hiệu quả" chart slots — validated together (all pairs, CVD + contrast), light and dark. */
+  --ads-series-1: #2673dd;
+  --ads-series-2: #f2622e;
+  --ads-series-3: #17a673;
+  --ads-series-4: #8c2f6b;
   --metric-spend: oklch(0.68 0.18 42);
   --metric-spend-text: oklch(0.5 0.15 40);
-  --metric-revenue: oklch(0.64 0.13 168);
-  --metric-revenue-text: oklch(0.44 0.1 168);
+  --metric-revenue: oklch(0.6 0.17 256);
+  --metric-revenue-text: oklch(0.46 0.16 258);
   --metric-roas: oklch(0.58 0.2 295);
   --metric-roas-text: oklch(0.46 0.19 295);
-  --metric-orders: oklch(0.6 0.17 256);
-  --metric-orders-text: oklch(0.46 0.16 258);
+  --metric-orders: oklch(0.64 0.13 168);
+  --metric-orders-text: oklch(0.44 0.1 168);
   --metric-clicks: oklch(0.7 0.12 212);
   --metric-clicks-text: oklch(0.47 0.1 218);
   --metric-impressions: oklch(0.55 0.17 277);
@@ -187,8 +193,8 @@
   --metric-cr-text: oklch(0.46 0.1 195);
   /* Motion tokens: fast hover/press, normal state change, slow entrance. */
   /* Hero gradient stops: deep enough for white text (>= 4.5:1 at the large value). */
-  --ads-hero-from: oklch(0.56 0.19 33);
-  --ads-hero-to: oklch(0.46 0.2 293);
+  --ads-hero-from: oklch(0.59 0.2 33);
+  --ads-hero-to: oklch(0.59 0.2 33);
   --ads-dur-fast: 140ms;
   --ads-dur-normal: 200ms;
   --ads-dur-slow: 300ms;
@@ -196,24 +202,28 @@
 }
 
 .dark {
+  --ads-series-1: #4a8cf0;
+  --ads-series-2: #e8703c;
+  --ads-series-3: #1fa87e;
+  --ads-series-4: #b0509a;
   --ads-primary: oklch(0.75 0.16 40);
   --ads-primary-text: oklch(0.84 0.11 42);
   --ads-secondary: oklch(0.72 0.16 295);
   --ads-secondary-text: oklch(0.84 0.1 295);
   --ads-accent: oklch(0.76 0.11 220);
   --ads-accent-text: oklch(0.85 0.08 220);
-  --ads-surface: oklch(0.2 0.012 40);
-  --ads-surface-strong: oklch(0.24 0.02 40);
+  --ads-surface: oklch(0.19 0 0);
+  --ads-surface-strong: oklch(0.25 0 0);
   --ads-border: oklch(1 0 0 / 13%);
-  --ads-muted: oklch(0.72 0.03 40);
+  --ads-muted: oklch(0.72 0 0);
   --metric-spend: oklch(0.76 0.15 45);
   --metric-spend-text: oklch(0.85 0.1 45);
-  --metric-revenue: oklch(0.74 0.12 168);
-  --metric-revenue-text: oklch(0.85 0.09 168);
+  --metric-revenue: oklch(0.72 0.14 256);
+  --metric-revenue-text: oklch(0.84 0.09 256);
   --metric-roas: oklch(0.72 0.16 295);
   --metric-roas-text: oklch(0.84 0.1 295);
-  --metric-orders: oklch(0.72 0.14 256);
-  --metric-orders-text: oklch(0.84 0.09 256);
+  --metric-orders: oklch(0.74 0.12 168);
+  --metric-orders-text: oklch(0.85 0.09 168);
   --metric-clicks: oklch(0.78 0.11 212);
   --metric-clicks-text: oklch(0.86 0.08 212);
   --metric-impressions: oklch(0.7 0.14 277);
@@ -541,12 +551,31 @@
   }
 }
 
+/* Seller Center page: grey canvas to the edges of <main>, neutral headings. */
+/* `--font-sans` above points at itself, so the app falls back to the browser
+   serif. Scoped on purpose to the "Phân tích Shopee" app (app-shell.tsx)
+   and their portalled menus; the other apps keep their current look. */
+body:has([data-app-shell="shopee"]) {
+  font-family: var(--font-geist-sans), Arial, Helvetica, sans-serif;
+}
+
+@utility ads-canvas {
+  --heading: var(--foreground);
+  margin: -1rem;
+  padding: 1rem;
+  min-height: calc(100svh - 4rem);
+  background: var(--ads-surface);
+  @media (width >= 48rem) {
+    margin: -1.5rem;
+    padding: 1.25rem;
+  }
+}
+
 /* Soft hero wash: tinted, never saturated. */
 @utility ads-gradient-hero {
   background:
-    radial-gradient(60% 120% at 0% 0%, color-mix(in oklch, var(--ads-primary) 16%, transparent), transparent 70%),
-    radial-gradient(50% 120% at 100% 0%, color-mix(in oklch, var(--ads-secondary) 14%, transparent), transparent 70%),
-    linear-gradient(180deg, var(--ads-surface-strong), var(--ads-surface));
+    radial-gradient(35% 140% at 100% 0%, color-mix(in oklch, var(--ads-primary) 14%, transparent), transparent 70%),
+    var(--card);
 }
 
 /* Vivid brand gradient: hero KPI, active indicators, small accents only. */

@@ -41,7 +41,7 @@ export function AdsTopCampaigns({ rows, pathname, query }: { rows: AdsCampaignRo
         const Icon = l.icon;
         const max = Math.max(...l.rows.map((r) => r.metrics[l.metric] ?? 0), 0) || 1;
         return (
-          <div key={l.key} data-slot="ads-top-list" data-list={l.key} style={{ "--ads-delay": `${li * 50}ms` } as React.CSSProperties} className="ads-card animate-ads-rise rounded-xl border border-ads-border bg-ads-surface p-3">
+          <div key={l.key} data-slot="ads-top-list" data-list={l.key} style={{ "--ads-delay": `${li * 50}ms` } as React.CSSProperties} className="ads-card animate-ads-rise rounded-md border border-ads-border bg-ads-surface p-3">
             <p className="mb-2 flex items-center gap-2 text-sm font-medium">
               <span data-ads-icon className={cn("flex size-6 items-center justify-center rounded-md transition-transform duration-(--ads-dur-fast)", l.chip)}>
                 <Icon aria-hidden="true" className="size-3.5" />

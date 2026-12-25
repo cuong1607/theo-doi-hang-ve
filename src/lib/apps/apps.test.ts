@@ -205,6 +205,8 @@ test("nav visibility follows role + flags (legacy hidden while off, Ads flag, ad
   assert.deepEqual(hrefsOf(visibleNav("shopee", ctx({ adsEnabled: false }))).filter((h) => h.startsWith("/shopee/")), [], "Ads flag off → no Ads/product links");
   const viewer = hrefsOf(visibleNav("accounting", ctx({ role: "viewer" })));
   assert.ok(!viewer.includes("/receipts/new") && viewer.includes("/receipts"), "viewer: no 'Nhập hàng'");
+  assert.ok(off.includes("/inventory/costs"), "COST-VIEW-1: admin sees 'Giá vốn'");
+  for (const role of ["staff", "viewer"] as const) assert.ok(!hrefsOf(visibleNav("accounting", ctx({ role }))).includes("/inventory/costs"), `${role}: no cost page`);
   assert.ok(!hrefsOf(visibleNav("shopee", ctx({ role: "staff" }))).includes("/settings/shopee"), "staff: no shop connection settings");
   assert.deepEqual(visibleNav("system", ctx({ role: "staff" })), [], "staff: empty system nav (and no access)");
   assert.ok(!hrefsOf(visibleNav("shopee", ctx({ aiWebEnabled: true }))).includes("/apps/shopee/ai"), "questions live on OA");

@@ -14,16 +14,17 @@
 
 import { addDays, daysBetween, vnToday } from "../../../analytics/periods.ts";
 
+import { buildAdsAlerts } from "./alerts.ts";
 import { adsPreviousRange } from "./filters.ts";
-import { addTotals, adsDeltaPercent, deriveMetrics, FLAT_DELTA_PCT, ZERO_TOTALS } from "./metrics.ts";
+import { addTotals, deriveMetrics, ZERO_TOTALS } from "./metrics.ts";
 import type {
   AdsCampaignRow,
   AdsCampaignStatus,
   AdsCampaignType,
   AdsDashboardData,
   AdsFilters,
-  AdsInsight,
   AdsMetricValues,
+  AdsSameHours,
   AdsShopOption,
   AdsTotals,
   AdsTrendPoint,
@@ -163,7 +164,8 @@ function campaignDay(c: CampaignSpec, day: string, today: string): AdsTotals {
   // Direct ⊆ Broad (as in the real payloads); deterministic, no extra PRNG draw
   const directOrders = Math.floor(orders * 0.85);
   const directRevenue = Math.round((revenue * 0.92) / 1000) * 1000;
-  return { spend, revenue, orders, directRevenue, directOrders, clicks, impressions };
+  const itemsSold = Math.floor(orders * 1.4);
+  return { spend, revenue, orders, directRevenue, directOrders, clicks, impressions, itemsSold };
 }
 
 const scale = (t: AdsTotals, f: number): AdsTotals => ({
@@ -174,6 +176,7 @@ const scale = (t: AdsTotals, f: number): AdsTotals => ({
   directOrders: Math.min(Math.round(t.directOrders * f), Math.round(t.orders * f)),
   clicks: Math.round(t.clicks * f),
   impressions: Math.round(t.impressions * f),
+  itemsSold: Math.max(Math.round(t.itemsSold * f), Math.round(t.orders * f)),
 });
 
 /** Day totals as visible "now": today is cut at the current hour. */
@@ -238,37 +241,16 @@ function activeDays(c: CampaignSpec, from: string, to: string, today: string): n
 }
 
 export const SPARK_KEYS: Array<keyof AdsMetricValues> = [
-  "spend", "revenue", "orders", "directRevenue", "directOrders", "clicks", "impressions",
+  "spend", "revenue", "orders", "directRevenue", "directOrders", "clicks", "impressions", "itemsSold",
   "roas", "acos", "ctr", "cpc", "conversionRate", "directRoas", "directAcos", "directConversionRate",
 ];
 
-function demoInsights(cur: AdsMetricValues, prev: AdsMetricValues, rows: AdsCampaignRow[]): AdsInsight[] {
-  const out: AdsInsight[] = [];
-  const d = (k: keyof AdsMetricValues) => adsDeltaPercent(cur[k], prev[k]);
-  const spendD = d("spend");
-  const revD = d("revenue");
-  if (spendD !== null && revD !== null && spendD > FLAT_DELTA_PCT && revD < -FLAT_DELTA_PCT) {
-    out.push({ id: "spend-up-revenue-down", tone: "warning", title: "Chi tiêu tăng nhưng doanh thu giảm", description: `Chi tiêu tăng ${spendD.toFixed(1).replace(".", ",")}% trong khi doanh thu giảm ${Math.abs(revD).toFixed(1).replace(".", ",")}% so với kỳ trước.` });
-  }
-  const noOrder = rows.filter((r) => r.metrics.spend > 0 && r.metrics.orders === 0).sort((a, b) => b.metrics.spend - a.metrics.spend)[0];
-  if (noOrder) {
-    out.push({ id: `no-order-${noOrder.id}`, tone: "danger", title: "Campaign tiêu ngân sách nhưng chưa có đơn", description: `"${noOrder.name}" đã chi tiêu nhưng chưa ghi nhận đơn nào trong kỳ.`, campaignName: noOrder.name });
-  }
-  const roasD = d("roas");
-  if (roasD !== null && roasD > FLAT_DELTA_PCT) {
-    out.push({ id: "roas-up", tone: "success", title: "ROAS cao hơn kỳ trước", description: `ROAS tăng ${roasD.toFixed(1).replace(".", ",")}% — mỗi đồng quảng cáo mang về nhiều doanh thu hơn.` });
-  } else if (roasD !== null && roasD < -FLAT_DELTA_PCT) {
-    out.push({ id: "roas-down", tone: "warning", title: "ROAS thấp hơn kỳ trước", description: `ROAS giảm ${Math.abs(roasD).toFixed(1).replace(".", ",")}% so với kỳ trước.` });
-  }
-  const ctrD = d("ctr");
-  if (ctrD !== null && ctrD < -FLAT_DELTA_PCT) {
-    out.push({ id: "ctr-down", tone: "warning", title: "CTR đang giảm", description: `CTR giảm ${Math.abs(ctrD).toFixed(1).replace(".", ",")}% — có thể cần làm mới hình ảnh / tiêu đề quảng cáo.` });
-  }
-  const nearCap = rows.find((r) => r.status === "active" && r.periodBudget && r.metrics.spend / r.periodBudget >= 0.92);
-  if (nearCap) {
-    out.push({ id: `budget-${nearCap.id}`, tone: "info", title: "Sắp chạm trần ngân sách", description: `"${nearCap.name}" đã dùng ${Math.round((nearCap.metrics.spend / (nearCap.periodBudget ?? 1)) * 100)}% ngân sách trong kỳ.`, campaignName: nearCap.name });
-  }
-  return out.slice(0, 4);
+/** Today vs yesterday, completed hours only (same shape as the real hourly rows). */
+function sameHoursOf(c: CampaignSpec, today: string, now: Date): AdsSameHours {
+  const hour = vnHour(now);
+  const share = HOUR_WEIGHTS.slice(0, hour).reduce((a, b) => a + b, 0);
+  const upTo = (day: string) => deriveMetrics(scale(campaignDay(c, day, today), share));
+  return { currentHour: hour, todaySpend: campaignDayNow(c, today, today, now).spend, compare: hour > 0 ? { throughHour: hour - 1, today: upTo(today), yesterday: upTo(addDays(today, -1)) } : null };
 }
 
 export interface FixtureOptions {
@@ -304,6 +286,8 @@ export function buildFixtureDashboard(input: AdsFilters, opts: FixtureOptions = 
         dailyBudget: c.dailyBudget,
         periodBudget: c.dailyBudget === null ? null : c.dailyBudget * days,
         metrics,
+        previous: deriveMetrics(rangeTotals(c, prevRange.from, prevRange.to, today, now, cutPrev)),
+        sameHours: sameHoursOf(c, today, now),
         trend: list.map((b) => {
           const t = b.get(c);
           return { label: b.label, spend: t.spend, revenue: t.revenue };
@@ -345,7 +329,8 @@ export function buildFixtureDashboard(input: AdsFilters, opts: FixtureOptions = 
     trend,
     campaigns,
     statusCounts,
-    insights: demoInsights(current, previous, campaigns),
+    alerts: buildAdsAlerts(allStatusRows, filters, today),
+    campaignHours: "ok",
     sync: {
       state: opts.scenario === "unsynced" ? "never" : "fresh",
       lastSyncedAt: opts.scenario === "unsynced" ? null : new Date(now.getTime() - 3 * 60_000).toISOString(),
