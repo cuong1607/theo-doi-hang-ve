@@ -22,7 +22,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { addDays, daysBetween } from "../../../analytics/periods.ts";
 import { mapWithConcurrency } from "../../core/time-windows.ts";
-import { loadLatestMargins } from "../margins/store.ts";
+import { loadLatestMargins, loadOtherCostRates } from "../margins/store.ts";
 import { campaignMargin, indexMargins, type AdsMarginIndex } from "./campaign-margin.ts";
 import { buildAdsAlerts } from "./alerts.ts";
 import { adsPreviousRange } from "./filters.ts";
@@ -307,7 +307,9 @@ export class RealAdsDashboardSource implements AdsDashboardSource {
     let marginIndex: AdsMarginIndex = new Map();
     if (this.withMargins) {
       try {
-        marginIndex = indexMargins(await loadLatestMargins(this.db, shopIds));
+        const stored = await loadLatestMargins(this.db, shopIds);
+        const other = stored.length ? await loadOtherCostRates(this.db, shops.map((s) => s.id), now) : null;
+        marginIndex = indexMargins(stored, other?.rates);
         margins = marginIndex.size ? "ok" : "empty";
       } catch (err) {
         margins = "unavailable";

@@ -5,8 +5,8 @@
 import { useId, useState, useTransition } from "react";
 import { FileSpreadsheet } from "lucide-react";
 
-import { marginOf, matchShop } from "@/lib/channels/shopee/margins/margin";
-import { readSaleworkOrders, SaleworkFileError, type ShopMarginReport } from "@/lib/channels/shopee/margins/salework-orders";
+import { marginOf, matchShop, type OtherRate } from "@/lib/channels/shopee/margins/margin";
+import { readSaleworkCosts, readSaleworkOrders, SaleworkFileError, type SaleworkCosts, type ShopMarginReport } from "@/lib/channels/shopee/margins/salework-orders";
 import { sheetRows } from "@/lib/channels/shopee/margins/sheet-rows";
 import { formatDate } from "@/lib/ui/format";
 import { Callout } from "@/components/patterns/callout";
@@ -19,11 +19,12 @@ const MAX_BYTES = 60 * 1024 * 1024;
 
 type Shop = { id: string; name: string };
 
-export function MarginUpload({ shops }: { shops: Shop[] }) {
+/** otherRates: other costs per shop, for the break-even ROAS. */
+export function MarginUpload({ shops, otherRates }: { shops: Shop[]; otherRates: Record<string, OtherRate> }) {
   const inputId = useId();
   const [reading, setReading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [reports, setReports] = useState<{ key: number; list: ShopMarginReport[] } | null>(null);
+  const [reports, setReports] = useState<{ key: number; list: ShopMarginReport[]; costs: SaleworkCosts } | null>(null);
 
   async function read(file: File) {
     setError(null);
@@ -36,7 +37,8 @@ export function MarginUpload({ shops }: { shops: Shop[] }) {
       await book.xlsx.load(await file.arrayBuffer());
       const sheet = book.worksheets[0];
       if (!sheet) throw new SaleworkFileError("File không có trang tính nào.");
-      setReports({ key: Date.now(), list: readSaleworkOrders(sheetRows(sheet)) });
+      const rows = sheetRows(sheet);
+      setReports({ key: Date.now(), list: readSaleworkOrders(rows), costs: readSaleworkCosts(rows) });
     } catch (e) {
       setError(e instanceof SaleworkFileError ? e.message : "Không mở được file. Cần file Excel (.xlsx) xuất từ Salework.");
     } finally {
@@ -63,32 +65,34 @@ export function MarginUpload({ shops }: { shops: Shop[] }) {
             }}
           />
         </label>
-        <p className="text-sm text-muted-foreground">File được đọc ngay trên máy này. Tên khách và mã đơn không được gửi đi, hệ thống chỉ lưu số tổng theo sản phẩm.</p>
+        <p className="text-sm text-muted-foreground">File được đọc ngay trên máy này. Tên khách và mã đơn không được gửi đi, hệ thống chỉ lưu số tổng theo sản phẩm và giá vốn theo mã hàng.</p>
       </div>
       {error ? <Callout tone="danger">{error}</Callout> : null}
-      {reports?.list.map((r) => <ReportCard key={`${reports.key}-${r.shopName}`} report={r} shops={shops} />)}
+      {reports?.list.map((r) => <ReportCard key={`${reports.key}-${r.shopName}`} report={r} costs={reports.costs} shops={shops} otherRates={otherRates} />)}
     </div>
   );
 }
 
-function ReportCard({ report, shops }: { report: ShopMarginReport; shops: Shop[] }) {
+function ReportCard({ report, costs, shops, otherRates }: { report: ShopMarginReport; costs: SaleworkCosts; shops: Shop[]; otherRates: Record<string, OtherRate> }) {
   const selectId = useId();
+  const items = new Set(report.products.map((p) => p.itemId));
   const [shopId, setShopId] = useState(() => matchShop(report.shopName, shops)?.id ?? "");
   const [result, setResult] = useState<SaveMarginsResult | null>(null);
   const [pending, start] = useTransition();
-  const total = marginOf(report.products);
+  const total = marginOf(report.products, otherRates[shopId]);
   const noCost = report.products.filter((p) => marginOf([p])?.missingCost).length;
   const facts: Array<[string, string]> = [
     ["Thời gian", `${formatDate(report.from)} – ${formatDate(report.to)}`],
     ["Đơn hoàn tất", `${report.ordersDone.toLocaleString("vi-VN")} thành công, ${report.ordersLost.toLocaleString("vi-VN")} thất thu (${percent(report.ordersLost / (report.ordersDone + report.ordersLost))})`],
     ["Sản phẩm", report.products.length.toLocaleString("vi-VN")],
+    ["Mã hàng có giá vốn", costs.costs.length.toLocaleString("vi-VN")],
     ["Lãi trước quảng cáo", percent(total?.marginPct)],
     ["ROAS hòa vốn cả shop", roas(total?.breakEvenRoas)],
   ];
   return (
     <div data-slot="margin-report" className="space-y-3 rounded-lg border border-ads-border p-4">
       <p className="font-medium">Shop trong file: {report.shopName || "không ghi tên"}</p>
-      <dl className="grid gap-3 text-sm sm:grid-cols-3 lg:grid-cols-5">
+      <dl className="grid gap-3 text-sm sm:grid-cols-3">
         {facts.map(([k, v]) => (
           <div key={k}>
             <dt className="text-xs text-muted-foreground">{k}</dt>
@@ -123,7 +127,7 @@ function ReportCard({ report, shops }: { report: ShopMarginReport; shops: Shop[]
             onClick={() =>
               start(async () => {
                 try {
-                  setResult(await saveMargins({ shopId, report }));
+                  setResult(await saveMargins({ shopId, report, costs: { ...costs, models: costs.models.filter((m) => items.has(m.itemId)) } }));
                 } catch {
                   setResult({ ok: false, message: "Mất kết nối khi lưu. Hãy thử lại." });
                 }

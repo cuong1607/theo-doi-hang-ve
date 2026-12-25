@@ -166,16 +166,16 @@ function median(values: number[]): number {
   return s.length % 2 ? s[mid] : (s[mid - 1] + s[mid]) / 2;
 }
 
-/** key → median amount per unit, from the orders where every line has the same key. */
-function unitAmounts(orders: Order[], key: (l: Line) => string, amount: (o: Order) => number): Map<string, number> {
+/** key → median amount per unit, from the (first) orders where every line has the same key. */
+function unitAmounts(orders: Order[], key: (l: Line) => string, amount: (o: Order) => number, first = Infinity): Map<string, number> {
   const samples = new Map<string, number[]>();
   for (const o of orders) {
     const k = key(o.lines[0]);
     const units = o.lines.reduce((s, l) => s + l.quantity, 0);
     if (units <= 0 || amount(o) <= 0 || o.lines.some((l) => key(l) !== k)) continue;
     const list = samples.get(k);
-    if (list) list.push(amount(o) / units);
-    else samples.set(k, [amount(o) / units]);
+    if (!list) samples.set(k, [amount(o) / units]);
+    else if (list.length < first) list.push(amount(o) / units);
   }
   return new Map([...samples].map(([k, v]) => [k, median(v)]));
 }
@@ -274,6 +274,30 @@ function shopReport(shopName: string, all: Order[]): ShopMarginReport {
       .map((p) => ({ ...p, grossValue: Math.round(p.grossValue), placedValue: Math.round(p.placedValue), netRevenue: Math.round(p.netRevenue), cost: Math.round(p.cost), missingCostValue: Math.round(p.missingCostValue) }))
       .sort((a, b) => b.grossValue - a.grossValue || a.itemId.localeCompare(b.itemId)),
   };
+}
+
+export interface SaleworkCosts {
+  /** Current cost price per SKU (lower case): the usual price of its newest orders. */
+  costs: Array<{ sku: string; unitCost: number }>;
+  /** Shopee variation → SKU, as mapped in Salework. */
+  models: Array<{ itemId: string; modelId: string; sku: string }>;
+}
+
+const NEWEST_ORDERS = 5;
+
+/** FEES-1: the cost list of the file (all shops: a SKU costs the same everywhere). */
+export function readSaleworkCosts(rows: unknown[][]): SaleworkCosts {
+  const orders = readOrders(rows).map((o) => ({ ...o, lines: o.lines.map((l) => ({ ...l, sku: l.sku.toLowerCase().slice(0, 200) })) }));
+  const done = orders.filter((o) => o.status === DONE && o.lines.every((l) => l.sku)).sort((a, b) => b.date.localeCompare(a.date));
+  const costs = withLeftoverCosts(done, unitAmounts(done, (l) => l.sku, (o) => o.cost, NEWEST_ORDERS));
+  const models = new Map<string, SaleworkCosts["models"][number]>();
+  for (const o of orders) {
+    for (const l of o.lines) {
+      const modelId = l.model || "0";
+      if (l.sku && /^\d{1,20}$/.test(l.item) && /^\d{1,20}$/.test(modelId)) models.set(`${l.item}/${modelId}`, { itemId: l.item, modelId, sku: l.sku });
+    }
+  }
+  return { costs: [...costs].flatMap(([sku, c]) => (c >= 1 ? [{ sku, unitCost: Math.round(c) }] : [])), models: [...models.values()] };
 }
 
 /** Rows of the first sheet (row 1 first) → one report per shop in the file. */

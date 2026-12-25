@@ -12,12 +12,13 @@
 ## Số liệu đầu vào
 
 - **Tuần xét:** 7 ngày đã xong, so với 7 ngày trước đó. Chỉ xét chiến dịch đang chạy có chi phí. Nếu tuần trước thiếu số liệu thì không dùng luật "đơn giảm".
-- **Giá vốn và K:** từ file Salework mới nhất của shop ([MARGIN-1](shopee-product-margins.md)): `cost ÷ gross_value`, `net_revenue ÷ gross_value`. Chiến dịch có sản phẩm thiếu trong file, dưới 20 đơn hoặc thiếu giá vốn nằm ở "Chưa xét được" kèm lý do.
+- **Giá vốn và K:** từ số liệu lãi đang dùng của shop: phí đọc từ Shopee ([FEES-1](shopee-fee-sync.md)) hoặc file Salework mới nhất ([MARGIN-1](shopee-product-margins.md)): `cost ÷ gross_value`, `net_revenue ÷ gross_value`. Chiến dịch có sản phẩm thiếu trong file, dưới 20 đơn hoặc thiếu giá vốn nằm ở "Chưa xét được" kèm lý do.
 - **Hệ số r** (giá trị bán ÷ doanh số Shopee báo): đo theo sản phẩm khi số quảng cáo phủ hết thời gian của file và sản phẩm chỉ chạy ở chiến dịch một sản phẩm. Ngoài ra dùng 0,79. r không bao giờ vượt tỉ lệ đơn thu được tiền.
 - **Ngày đổi gần nhất:** từ nhật ký. `changed_at` là lúc hệ thống đọc thấy, có thể trễ hơn lúc đổi thật tới `ADS_CAMPAIGN_METADATA_INTERVAL_MINUTES` (mặc định 6 giờ). Nhật ký chưa đủ 7 ngày thì trang có ghi chú.
 - **Theo mùa:** tên có "Tết", "Noel", "Giáng sinh" thì không áp luật.
 
-ROAS hòa vốn ở đây trừ thêm 6,6% chi phí khác và VAT 8%, nên cao hơn cột "ROAS hòa vốn" của trang Quảng cáo.
+Chi phí khác lấy từ các khoản đã nhập ở `/shopee/margins?tab=other` ([cách tính](shopee-fee-sync.md)); chưa nhập thì tạm dùng 6,6%.
+ROAS hòa vốn ở đây còn trừ VAT 8% và nhân hệ số r, nên cao hơn cột "ROAS hòa vốn" của trang Quảng cáo.
 
 ## Zalo
 
@@ -34,7 +35,7 @@ Tắt theo mặc định. Gửi qua `sendNotification()`, có nhật ký và ch�
 ## Cài đặt
 
 1. Chạy migration `00092`. Chưa chạy thì trang vẫn mở được, chỉ thiếu luật "chờ 7 ngày" và cảnh báo ngừng chạy.
-2. Tải file Đơn hàng Salework của từng shop ở `/shopee/margins`.
+2. Ở `/shopee/margins`: nạp giá vốn một lần từ file Salework, rồi bật "Tự lấy phí" cho từng shop.
 3. Khi muốn nhận tin Zalo: đặt hai biến ở trên.
 
 Kiểm thử: `ads-rules.test.ts`, `weekly.test.ts`.

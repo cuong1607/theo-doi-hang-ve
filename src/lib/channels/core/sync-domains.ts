@@ -48,6 +48,14 @@ export function activeProductAnalyticsSyncTypes(config: { salesSyncEnabled: bool
   return [...(config.salesSyncEnabled ? (["product_sales_facts_read"] as const) : []), ...(config.extraInfoSyncEnabled ? (["product_extra_info_read"] as const) : [])];
 }
 
+/**
+ * FEES-1: reads the fees of paid orders (GET only). Runs for shops switched on at
+ * /shopee/margins; SHOPEE_FEE_SYNC_ENABLED=false stops it everywhere.
+ */
+export function activeFeeSyncTypes(flags: ShopeeFlags, env: Record<string, string | undefined> = process.env): Array<"order_fees_read"> {
+  return flags.adsEnabled && flags.adsDataSource === "real" && env.SHOPEE_FEE_SYNC_ENABLED !== "false" ? ["order_fees_read"] : [];
+}
+
 /** Job types that exist in the queue but are retired (pending / retry ones are cancelled by the scheduler). */
 export function retiredSyncTypes(flags: ShopeeFlags): RunnableSyncType[] {
   return flags.legacyModulesEnabled ? [] : [...LEGACY_SYNC_TYPES];

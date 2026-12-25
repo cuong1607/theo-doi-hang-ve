@@ -141,7 +141,7 @@ test("sample dashboard: alerts exist, ignore the status filter, and read as shor
 
 // ---------- MARGIN-1 ----------
 const margin = (breakEvenRoas: number | null, over: Partial<AdsCampaignMargin> = {}): AdsCampaignMargin => ({
-  marginPct: breakEvenRoas ? 1 / breakEvenRoas : -0.05, adsMarginPct: breakEvenRoas ? 1 / breakEvenRoas : -0.05, lostPct: 0, breakEvenRoas, orders: 200, reliable: true, note: null, from: "2026-09-01", to: "2026-09-30", ...over,
+  marginPct: breakEvenRoas ? 1 / breakEvenRoas : -0.05, adsMarginPct: breakEvenRoas ? 1 / breakEvenRoas : -0.05, lostPct: 0, other: null, breakEvenRoas, orders: 200, reliable: true, note: null, from: "2026-09-01", to: "2026-09-30", ...over,
 });
 const withRoas = (roas: number, over: Partial<AdsCampaignRow> = {}) => row({ previous: null, metrics: m({ ...HEALTHY, revenue: HEALTHY.spend * roas }), ...over });
 
@@ -178,4 +178,7 @@ test("campaign margin: weighted over its products; an unknown product or shop is
   assert.deepEqual([campaignMargin(idx, "s1", ["1", "9"])!.reliable, campaignMargin(idx, "s1", ["3"])!.reliable], [false, false]);
   assert.deepEqual([campaignMargin(idx, "s1", ["9"]), campaignMargin(idx, "s2", ["1"]), campaignMargin(idx, "s1", [])], [null, null, null]);
   assert.equal(profitAfterAds(margin(4), 1000, 300), -50);
+  // 5 % of wages, rent and packing: 30 % → 25 % for the ads
+  const other = campaignMargin(new Map([["s1", { ...idx.get("s1")!, other: { pct: 0.05, base: "value" } }]]), "s1", ["1"])!;
+  assert.deepEqual([other.marginPct, other.breakEvenRoas].map((v) => v!.toFixed(2)), ["0.30", "4.00"]);
 });

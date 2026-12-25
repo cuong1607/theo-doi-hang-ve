@@ -223,7 +223,7 @@ function Dashboard({ data, table, query, real, connected, liveShops }: { data: A
           <p data-slot="ads-margins-missing" className="mt-3 text-sm text-muted-foreground">
             {data.margins === "empty" ? "Chưa có ROAS hòa vốn cho shop đang xem. " : "Chưa đọc được số liệu lãi. "}
             <Link href="/shopee/margins" className="text-info-text hover:underline focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none">
-              {data.margins === "empty" ? "Tải file Đơn hàng của Salework" : "Mở trang Phí sàn & lãi"}
+              Mở trang Kết quả kinh doanh
             </Link>
           </p>
         ) : null}

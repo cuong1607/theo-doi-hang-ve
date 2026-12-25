@@ -27,9 +27,10 @@ import { runReturnNotificationTickSafe } from "@/lib/return-operations/server";
 import { runAdsSwitchedOffAlert } from "@/lib/notifications/ads-report";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getShopeeFlags } from "@/lib/feature-flags";
-import { activeAdsSyncTypes, activeProductAnalyticsSyncTypes, activeSyncTypes, retiredSyncTypes } from "@/lib/channels/core/sync-domains";
+import { activeAdsSyncTypes, activeFeeSyncTypes, activeProductAnalyticsSyncTypes, activeSyncTypes, retiredSyncTypes } from "@/lib/channels/core/sync-domains";
 import { getProductAnalyticsSyncConfig } from "@/lib/product-analytics/config";
 import { runProductAnalyticsSchedulerTick, type ProductAnalyticsTickResult } from "@/lib/channels/shopee/product-analytics/sales-schedule";
+import { runFeeSchedulerTick } from "@/lib/channels/shopee/margins/fee-sync";
 import { runAdsSchedulerTick, type AdsSchedulerTickResult } from "@/lib/channels/shopee/ads/schedule";
 import { getAdsSyncConfig } from "@/lib/channels/shopee/ads/sync";
 import { getShopee } from "@/lib/channels/shopee/server";
@@ -79,7 +80,11 @@ async function handle(request: Request) {
     const paConfig = getProductAnalyticsSyncConfig();
     const paTypes = activeProductAnalyticsSyncTypes(paConfig);
     const productAnalytics = paTypes.length > 0 ? await runProductAnalyticsTick(db, paConfig) : null;
-    if (paTypes.length > 0 && !tick.workDue) tick.workDue = await hasDueSyncJobs(db, new Date(Date.now() + 22_000), paTypes).catch(() => false);
+    // FEES-1: once a day, fees of paid orders for the shops switched on at /shopee/margins (never throws)
+    const feeTypes = activeFeeSyncTypes(flags);
+    const fees = feeTypes.length > 0 ? await runFeeSchedulerTick(db) : null;
+    const backgroundTypes = [...paTypes, ...feeTypes];
+    if (backgroundTypes.length > 0 && !tick.workDue) tick.workDue = await hasDueSyncJobs(db, new Date(Date.now() + 22_000), backgroundTypes).catch(() => false);
     // SHOPEE-6B: scheduled "hàng hoàn đã giao" notifications (pre-sync + generate); never throws
     const notifications = flags.legacyModulesEnabled ? await runReturnNotificationTickSafe(db) : null;
     // ADS-WEEKLY-1: "a running campaign was switched off" (off unless ADS_ZALO_ENABLED); never throws
@@ -102,7 +107,7 @@ async function handle(request: Request) {
         after(() => runShopeeWorkerBursts({ bursts: config.schedulerWorkerTriggers, timeBudgetMs, source: "scheduler" }).then(() => undefined));
       }
     }
-    return NextResponse.json({ ok: true, ...tick, workerTriggered, ads, productAnalytics, returnNotifications: notifications, adsSwitchedOff, tokenKeepalive: keepalive, flags, pending: pending.map(({ jobId, syncType, status, reason, detail }) => ({ jobId, syncType, status, reason, detail })), configWarnings: config.warnings });
+    return NextResponse.json({ ok: true, ...tick, workerTriggered, ads, productAnalytics, fees, returnNotifications: notifications, adsSwitchedOff, tokenKeepalive: keepalive, flags, pending: pending.map(({ jobId, syncType, status, reason, detail }) => ({ jobId, syncType, status, reason, detail })), configWarnings: config.warnings });
   } catch (err) {
     console.error(JSON.stringify({ source: "sync-scheduler", event: "SYNC_SCHEDULER_FAILED", message: err instanceof Error ? err.message.slice(0, 300) : String(err) }));
     return NextResponse.json({ ok: false, error: "scheduler_failed" }, { status: 500 });

@@ -34,9 +34,11 @@ import { JobRefusedError } from "./sync-errors.ts";
 import { FixtureShopeeAdsProvider, loadAdsFixtures, MeteredShopeeAdsProvider, RealShopeeAdsProvider, type AdsFixtureData, type ShopeeAdsProvider } from "./ads/provider.ts";
 import { isAdsSyncType } from "./ads/read-only-policy.ts";
 import { createAdsRunner, getAdsSyncConfig } from "./ads/sync.ts";
-import { activeProductAnalyticsSyncTypes } from "../core/sync-domains.ts";
+import { activeFeeSyncTypes, activeProductAnalyticsSyncTypes } from "../core/sync-domains.ts";
 import { getProductAnalyticsSyncConfig } from "../../product-analytics/config.ts";
 import { MeteredProductSalesReader, RealProductSalesReader } from "./product-analytics/sales-reader.ts";
+import { RealFeeReader } from "./margins/fee-reader.ts";
+import { FEE_SYNC_TYPE, OrderFeesReadRunner } from "./margins/fee-sync.ts";
 import { createProductAnalyticsRunner, isProductAnalyticsSyncType } from "./product-analytics/sales-sync.ts";
 
 let cached: { config: ShopeeConfig; client: ShopeeClient; service: ShopeeConnectionService } | null = null;
@@ -108,6 +110,13 @@ function productAnalyticsRunnerHandle(job: SyncJobRow, budget: ExecutionBudget, 
   return { meter, runner: createProductAnalyticsRunner(job, { db, reader, config: getProductAnalyticsSyncConfig() }) };
 }
 
+/** FEES-1: fees of paid orders (live provider only, GET only). */
+function feeRunnerHandle(budget: ExecutionBudget, db: SupabaseClient): RunnerHandle {
+  const meter = new ApiCallMeter(budget);
+  const { config: shopeeConfig, service } = getShopee();
+  return { meter, runner: new OrderFeesReadRunner({ db, reader: new RealFeeReader({ client: getWorkerClient(shopeeConfig), connections: new JobTokenCache(service), meter }) }) };
+}
+
 /**
  * SHOPEE-ADS-2: Ads API concurrency = running Ads jobs, capped globally by
  * ADS_GLOBAL_API_CONCURRENCY (1 right after a rate limit). When no legacy
@@ -142,11 +151,13 @@ export function getShopeeSyncWorker(limits: { maxRunningAds: number | null; glob
         ? adsRunnerHandle(job, budget, db)
         : isProductAnalyticsSyncType(job.sync_type)
           ? productAnalyticsRunnerHandle(job, budget, db)
+          : job.sync_type === FEE_SYNC_TYPE
+            ? feeRunnerHandle(budget, db)
           : (() => { throw new JobRefusedError("legacy_module_disabled", "Luồng đơn hàng và giá vốn cũ đã ngừng sử dụng."); })(),
     // SHOPEE-ADS-0: only job types of active domains are claimed (legacy retired = none);
     // SHOPEE-ADS-1B: + the Ads READ jobs, only when SHOPEE_ADS_DATA_SOURCE=real
     // PRODUCT-ANALYTICS-2: + the isolated product analytics reads, only while their own flag is on
-    syncTypes: [...activeSyncTypes(flags), ...activeAdsSyncTypes(flags), ...activeProductAnalyticsSyncTypes(getProductAnalyticsSyncConfig())],
+    syncTypes: [...activeSyncTypes(flags), ...activeAdsSyncTypes(flags), ...activeProductAnalyticsSyncTypes(getProductAnalyticsSyncConfig()), ...activeFeeSyncTypes(flags)],
     classifyError: toJobFailure,
     region,
     maxRunningAds: limits.maxRunningAds,

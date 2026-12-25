@@ -18,7 +18,7 @@
 export interface RulesConfig {
   /** Shopee Ads fees carry 8% VAT. */
   vat: number;
-  /** Other cost, as a ratio of sales value (packaging, returns …). */
+  /** Other cost, as a ratio of sales value (packaging, wages …); replaced by the costs typed in at /shopee/margins. */
   otherCostRatio: number;
   /** Target net margin. */
   targetMargin: number;

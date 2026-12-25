@@ -4,7 +4,8 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { addDays } from "../../../analytics/periods.ts";
 import { mapWithConcurrency } from "../../core/time-windows.ts";
-import { loadLatestMargins, type StoredShopMargins } from "../margins/store.ts";
+import { loadLatestMargins, loadOtherCostRates, type StoredShopMargins } from "../margins/store.ts";
+import type { OtherRate } from "../margins/margin.ts";
 import { adsProductThumbnailUrl, mapAdsCampaignStatus } from "./mapper.ts";
 import { adsProductPlaceholder, ADS_SHOP_LEVEL_NAME, loadAdsFirstDates, readAdsRpc, type CampaignAggRow } from "./real-source.ts";
 import { DEFAULT_RULES_CONFIG } from "./rules.ts";
@@ -24,6 +25,8 @@ export interface WeeklyReport {
   /** ok = 7+ days of change log; recent = the log is younger than the waiting time; unavailable = migration 00092 not applied. */
   history: "ok" | "recent" | "unavailable";
   marginsUnavailable: boolean;
+  /** Other costs used per shop; typed = from the costs entered by the owner. */
+  otherCosts: Array<{ shopId: string; rate: OtherRate; typed: boolean }>;
 }
 
 async function configChanges(db: SupabaseClient, shopIds: string[], now: Date): Promise<{ state: WeeklyReport["history"]; latest: Map<string, Date> }> {
@@ -78,6 +81,7 @@ export async function loadWeeklyReport(db: SupabaseClient, opts: { now?: Date; s
     marginsUnavailable = true;
     console.warn(JSON.stringify({ source: "ads-weekly", event: "margins_unavailable", message: err instanceof Error ? err.message.slice(0, 200) : String(err).slice(0, 200) }));
   }
+  const other = margins.length ? await loadOtherCostRates(db, all.map((s) => s.id), now) : null;
   const campaignsOf = (ids: string[], r: { from: string; to: string }) => readAdsRpc<CampaignAggRow>(db, "ads_dashboard_campaigns", { p_shop_ids: ids, p_from: r.from, p_to: r.to }, "campaign_id");
   const [cur, prev, refused, changes, firstDates] = (await mapWithConcurrency<() => Promise<unknown>, unknown>(
     [
@@ -138,5 +142,13 @@ export async function loadWeeklyReport(db: SupabaseClient, opts: { now?: Date; s
       };
     });
   const files = new Map(margins.map((m) => [m.shopId, { from: m.from, to: m.to }]));
-  return { shops: all.map((s) => ({ ...s, margins: files.get(s.id) ?? null })), range, previousRange, plan: buildWeeklyPlan({ campaigns, margins, sales, now }), history: changes.state, marginsUnavailable };
+  return {
+    shops: all.map((s) => ({ ...s, margins: files.get(s.id) ?? null })),
+    range,
+    previousRange,
+    plan: buildWeeklyPlan({ campaigns, margins, sales, now, otherRates: other?.rates }),
+    history: changes.state,
+    marginsUnavailable,
+    otherCosts: margins.map((m) => ({ shopId: m.shopId, rate: other?.rates.get(m.shopId) ?? { pct: DEFAULT_RULES_CONFIG.otherCostRatio, base: "value" }, typed: other?.rates.has(m.shopId) ?? false })),
+  };
 }

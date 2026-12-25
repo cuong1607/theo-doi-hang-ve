@@ -8,6 +8,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { resolveAdsRecipients } from "../../../notifications/ads-recipients.ts";
 import { ADS_MESSAGE_MAX_CHARS, formatAdsWeeklyMessages, formatCampaignOffMessages } from "../../../notifications/ads-report-message.ts";
 import type { ProductMargin } from "../margins/salework-orders.ts";
+import type { OtherRate } from "../margins/margin.ts";
 import type { StoredShopMargins } from "../margins/store.ts";
 import { findSwitchedOffCampaigns } from "./switched-off.ts";
 import { itemSalesOf } from "./weekly-source.ts";
@@ -33,13 +34,13 @@ test("cost, fees and budget use come from the file and the week; the profit foll
 
 test("a campaign without reliable margins is never judged, and says why", () => {
   const cases: Array<[Partial<WeeklyCampaign>, ProductMargin[], RegExp]> = [
-    [{ shopId: "other" }, [], /chưa có file/],
-    [{}, [], /không có trong file/],
+    [{ shopId: "other" }, [], /chưa có số liệu phí và giá vốn/],
+    [{}, [], /Sản phẩm chưa có số liệu phí/],
     [{ itemIds: ["1", "2"] }, [product("1")], /1\/2 sản phẩm/],
     [{ itemIds: [] }, [product("1")], /Chưa biết sản phẩm/],
-    [{}, [product("1", { orders: 5 })], /mới có 5 đơn/],
+    [{}, [product("1", { orders: 5 })], /Mới có 5 đơn/],
     [{}, [product("1", { missingCostValue: 5_000_000 })], /Thiếu giá vốn/],
-    [{}, [product("1", { grossValue: 0 })], /không có giá trị bán/],
+    [{}, [product("1", { grossValue: 0 })], /Chưa có giá trị bán/],
   ];
   for (const [over, products, why] of cases) {
     const p = plan([campaign(over)], products);
@@ -136,4 +137,12 @@ test("switched off: only campaigns that were running, spent money, and did not e
   assert.deepEqual(await findSwitchedOffCampaigns(db(tables), { afterId: 5, now: NOW }), { lastId: null, campaigns: [] });
   const [text] = formatCampaignOffMessages(r.campaigns);
   assert.match(text, /Tên off \(Shop\)\n {2}Trạng thái: tạm dừng\. Chi 7 ngày qua 250\.000 ₫\. Hệ thống thấy lúc 03:00 28\/12/);
+});
+
+test("other costs typed in replace the default share, per shop", () => {
+  const week = (otherRates?: Map<string, OtherRate>) => buildWeeklyPlan({ campaigns: [campaign()], margins: [file([product("1")])], sales: new Map(), now: NOW, otherRates }).rest.concat(buildWeeklyPlan({ campaigns: [campaign()], margins: [file([product("1")])], sales: new Map(), now: NOW, otherRates }).act)[0].result.breakevenRoas!;
+  assert.ok(Math.abs(week(new Map([["s", { pct: 0.11, base: "value" }]])) - 1.08 / (0.79 * 0.2)) < 1e-9);
+  // 6 % of revenue, and revenue is 64 % of the selling value
+  assert.ok(Math.abs(week(new Map([["s", { pct: 0.06, base: "revenue" }]])) - 1.08 / (0.79 * (0.31 - 0.06 * 0.64))) < 1e-9);
+  assert.equal(week(new Map([["other", { pct: 0.11, base: "value" }]])), week());
 });

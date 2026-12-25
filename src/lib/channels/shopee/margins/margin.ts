@@ -2,7 +2,8 @@
 // MARGIN-1: margin before ads and break-even ROAS — pure.
 //
 //   margin %        = (payout before ads − cost) ÷ selling value
-//   break-even ROAS = placed value ÷ (payout before ads − cost)
+//   break-even ROAS = placed value ÷ (payout before ads − cost − other costs)
+//   other costs     = a share of the selling value or of the payout (wages, rent… typed in)
 //
 // Placed value = selling value with lost orders (failed delivery, returns) at
 // their usual price: ads revenue counts them although no money comes in. So a
@@ -30,6 +31,17 @@ export interface MarginTotals {
   missingCostValue: number;
 }
 
+/** Other costs (wages, rent, packing…) as a share: pct 0.06 = 6 %. value = selling value, revenue = what Shopee pays. */
+export interface OtherRate {
+  pct: number;
+  base: "value" | "revenue";
+}
+
+export const OTHER_BASE_LABEL: Record<OtherRate["base"], string> = { value: "giá trị bán", revenue: "doanh thu" };
+
+/** The share as part of the selling value. */
+export const otherShare = (other: OtherRate | null | undefined, netRevenue: number, grossValue: number): number => (!other || grossValue <= 0 ? 0 : other.base === "value" ? other.pct : Math.max(0, (other.pct * netRevenue) / grossValue));
+
 export interface Margin {
   orders: number;
   /** Fees, tax and seller vouchers ÷ selling value. */
@@ -38,7 +50,7 @@ export interface Margin {
   marginPct: number;
   /** Lost orders ÷ orders. */
   lostPct: number;
-  /** What is left of 1 ₫ of ads revenue, before the ads spend (lost orders included). */
+  /** What is left of 1 ₫ of ads revenue, before the ads spend (lost orders and other costs included). */
   adsMarginPct: number;
   /** null = no margin before ads: no ROAS breaks even. */
   breakEvenRoas: number | null;
@@ -47,12 +59,12 @@ export interface Margin {
   reliable: boolean;
 }
 
-export function marginOf(parts: MarginTotals[]): Margin | null {
+export function marginOf(parts: MarginTotals[], other: OtherRate | null = null): Margin | null {
   const sum = (k: keyof MarginTotals) => parts.reduce((s, p) => s + p[k], 0);
   const gross = sum("grossValue");
   if (gross <= 0) return null;
   const profit = sum("netRevenue") - sum("cost");
-  const adsMarginPct = profit / Math.max(gross, sum("placedValue"));
+  const adsMarginPct = (profit - otherShare(other, sum("netRevenue"), gross) * gross) / Math.max(gross, sum("placedValue"));
   const missingCost = sum("missingCostValue") / gross > MARGIN_MAX_MISSING_COST;
   const orders = sum("orders");
   return {

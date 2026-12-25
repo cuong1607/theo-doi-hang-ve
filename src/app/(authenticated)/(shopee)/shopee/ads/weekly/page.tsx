@@ -5,9 +5,11 @@ import { cn } from "cn";
 
 import { requirePermission } from "@/lib/auth/session";
 import { formatAdsRange } from "@/lib/channels/shopee/ads/filters";
+import { formatMetric } from "@/lib/channels/shopee/ads/metrics";
 import { formatSeller } from "@/lib/channels/shopee/ads/performance";
 import { DEFAULT_VALUE_RATIO } from "@/lib/channels/shopee/ads/weekly";
 import { loadWeeklyReport, type WeeklyReport } from "@/lib/channels/shopee/ads/weekly-source";
+import { OTHER_BASE_LABEL } from "@/lib/channels/shopee/margins/margin";
 import { getShopeeFlags } from "@/lib/feature-flags";
 import { formatAdsWeeklyMessages } from "@/lib/notifications/ads-report-message";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -39,6 +41,8 @@ export default async function AdsWeeklyPage({ searchParams }: { searchParams: Pr
   }
   const active = report?.shops.find((s) => s.id === shop)?.id ?? null;
   const noFile = report?.shops.filter((s) => !s.margins && (!active || s.id === active)) ?? [];
+  const otherCosts = report?.otherCosts.filter((o) => !active || o.shopId === active) ?? [];
+  const shopName = new Map(report?.shops.map((s) => [s.id, s.name]));
   const link = "rounded-sm text-info-text hover:underline focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none";
 
   return (
@@ -62,9 +66,9 @@ export default async function AdsWeeklyPage({ searchParams }: { searchParams: Pr
             <Callout tone="warning">Chưa đọc được số liệu lãi, nên chưa xét được chiến dịch nào.</Callout>
           ) : noFile.length ? (
             <Callout tone="warning">
-              Chưa có file Salework của {noFile.map((s) => s.name).join(", ")}, nên chưa xét được các chiến dịch này.{" "}
+              Chưa có phí và giá vốn của {noFile.map((s) => s.name).join(", ")}, nên chưa xét được các chiến dịch này.{" "}
               <Link href="/shopee/margins" className={link}>
-                Tải file Đơn hàng
+                Mở trang Kết quả kinh doanh
               </Link>
             </Callout>
           ) : null}
@@ -101,10 +105,18 @@ export default async function AdsWeeklyPage({ searchParams }: { searchParams: Pr
           ) : null}
           <AdsSection id="weekly-how" title="Cách tính">
             <ul className="list-disc space-y-1 pl-5 text-sm text-muted-foreground">
-              <li>Lãi ước tính = tiền Shopee trả − giá vốn − 6,6% chi phí khác − quảng cáo (gồm 8% VAT).</li>
-              <li>ROAS hòa vốn ở đây cao hơn cột “ROAS hòa vốn” ở trang Quảng cáo, vì cột đó chưa trừ 6,6% chi phí khác và VAT.</li>
+              <li>Lãi ước tính = tiền Shopee trả − giá vốn − chi phí khác − quảng cáo (gồm 8% VAT).</li>
+              {otherCosts.length ? (
+                <li data-slot="weekly-other-costs">
+                  Chi phí khác: {otherCosts.map((o) => `${shopName.get(o.shopId)} ${formatMetric("acos", o.rate.pct)} ${OTHER_BASE_LABEL[o.rate.base]}${o.typed ? "" : " (mức tạm tính)"}`).join(", ")}.{" "}
+                  <Link href="/shopee/margins?tab=other" className={link}>
+                    Xem chi phí khác
+                  </Link>
+                </li>
+              ) : null}
+              <li>ROAS hòa vốn ở đây cao hơn cột “ROAS hòa vốn” ở trang Quảng cáo, vì đã trừ thêm VAT, phần doanh số bị hủy{otherCosts.some((o) => !o.typed) ? " và chi phí khác tạm tính" : ""}.</li>
               <li>
-                Doanh số Shopee báo còn gồm đơn bị hủy, nên được nhân với hệ số {String(DEFAULT_VALUE_RATIO).replace(".", ",")}. Khi số liệu quảng cáo phủ đủ thời gian trong file Salework, hệ số được đo riêng từng sản phẩm ({report.plan.act.concat(report.plan.rest).filter((t) => t.valueRatio.source === "measured").length} chiến dịch đang dùng số đo riêng).
+                Doanh số Shopee báo còn gồm đơn bị hủy, nên được nhân với hệ số {String(DEFAULT_VALUE_RATIO).replace(".", ",")}. Khi số liệu quảng cáo phủ đủ thời gian của số liệu lãi, hệ số được đo riêng từng sản phẩm ({report.plan.act.concat(report.plan.rest).filter((t) => t.valueRatio.source === "measured").length} chiến dịch đang dùng số đo riêng).
               </li>
               <li>Tên có chữ Tết, Noel hoặc Giáng sinh được coi là chiến dịch theo mùa và không áp luật tuần.</li>
             </ul>

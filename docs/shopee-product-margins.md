@@ -4,6 +4,9 @@ Trang `/shopee/margins` (quyền `cost:view`, lưu cần `channel:manage`) nhậ
 Salework và cho ra lãi trước quảng cáo, ROAS hòa vốn của từng sản phẩm. Trang Ads dùng
 số này cho cột "ROAS hòa vốn", cảnh báo "Dưới hòa vốn" và gợi ý "Còn dư lãi".
 
+Từ FEES-1, phí có thể được đọc thẳng từ Shopee mỗi ngày; file Salework khi đó chỉ cần để nạp
+giá vốn và đối chiếu. Xem [shopee-fee-sync.md](shopee-fee-sync.md).
+
 ## File
 
 Salework Tài chính → Báo cáo kết quả kinh doanh → tab **Đơn hàng** → Xuất excel.
@@ -22,7 +25,7 @@ sàn (xem tài liệu 25/12/2026).
 ## Công thức (`margin.ts`)
 
     lãi %        = (doanh thu Shopee trả − giá vốn) ÷ giá trị bán
-    ROAS hòa vốn = giá trị đã đặt ÷ (doanh thu Shopee trả − giá vốn)
+    ROAS hòa vốn = giá trị đã đặt ÷ (doanh thu Shopee trả − giá vốn − chi phí khác)
 
 "Giá trị đã đặt" là giá trị bán, trong đó đơn thất thu được tính theo giá bán thường:
 Salework ghi phần lớn đơn này bằng 0, còn doanh số quảng cáo của Shopee (theo hiểu biết
@@ -40,4 +43,4 @@ kèm các dòng sản phẩm, lưu trong một giao dịch; mỗi shop dùng l�
 không khớp sản phẩm quảng cáo nào của shop đã chọn thì bị từ chối. Trước khi chạy
 migration, trang Ads vẫn hoạt động và chỉ ẩn phần lãi.
 
-Chỉ đọc đối với Shopee: không có lời gọi nào tới Shopee trong phần này.
+Phần đọc file không gọi Shopee.

@@ -1,3 +1,5 @@
+import type { OtherRate } from "../margins/margin.ts";
+
 // ============================================================
 // SHOPEE-ADS-UI-1: UI-facing view models for the Ads dashboard.
 //
@@ -148,6 +150,8 @@ export interface AdsCampaignMargin {
   marginPct: number;
   /** Lost orders (failed delivery, returns) ÷ orders; already inside adsMarginPct and breakEvenRoas. */
   lostPct: number;
+  /** Wages, rent, packing…; null = none typed in. Not in marginPct, inside the two below. */
+  other: OtherRate | null;
   /** Share of the ads revenue left before the ads spend. */
   adsMarginPct: number;
   /** null = no margin before ads: no ROAS breaks even. */

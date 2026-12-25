@@ -28,6 +28,7 @@ import { DataTablePagination } from "@/components/patterns/data-table-pagination
 import { FilterBar, FilterSelect, SearchInput, useFilterNav } from "@/components/patterns/filter-bar";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 
+import { OTHER_BASE_LABEL } from "@/lib/channels/shopee/margins/margin";
 import { AdsDelta } from "./ads-delta";
 import { AdsProgress } from "./ads-efficiency-card";
 import { AdsProductThumb } from "./ads-product-thumb";
@@ -60,7 +61,7 @@ const COLUMNS: Array<{ key: AdsSortColumn; label: string; hint?: string }> = [
 ];
 const METRIC_COLUMNS = ["spend", "revenue", "roas", "impressions", "clicks", "ctr", "orders", "itemsSold", "cpc", "acos"] as const satisfies readonly AdsMetricKey[];
 
-const BREAK_EVEN_HINT = "ROAS thấp hơn mức này là lỗ. Ước tính từ phí sàn, thuế, giá vốn và tỉ lệ đơn thất thu trong file Salework gần nhất. Nên giữ ROAS cao hơn ít nhất 20% vì doanh số quảng cáo còn gồm cả đơn bị hủy trước khi giao.";
+const BREAK_EVEN_HINT = "ROAS thấp hơn mức này là lỗ. Ước tính từ phí sàn, thuế, giá vốn, chi phí khác đã nhập và tỉ lệ đơn thất thu ở trang Kết quả kinh doanh. Nên giữ ROAS cao hơn ít nhất 20% vì doanh số quảng cáo còn gồm cả đơn bị hủy trước khi giao.";
 
 function SortLink({ col, label, hint, sort, desc, pathname, query }: { col: AdsSortColumn; label: string; hint?: string; sort: AdsSortColumn; desc: boolean; pathname: string; query: Record<string, string | undefined> }) {
   const active = sort === col;
@@ -165,20 +166,21 @@ function SameHours({ row }: { row: AdsCampaignRow }) {
 /** MARGIN-1: is this campaign earning after ads? */
 function MarginDetail({ row }: { row: AdsCampaignRow }) {
   const g = row.margin;
-  if (!g) return <p className="text-xs text-muted-foreground lg:col-span-3">Sản phẩm này chưa có số liệu lãi trong file Salework gần nhất.</p>;
+  if (!g) return <p className="text-xs text-muted-foreground lg:col-span-3">Sản phẩm này chưa có số liệu ở trang Kết quả kinh doanh.</p>;
   const profit = profitAfterAds(g, row.metrics.revenue, row.metrics.spend);
   const cells: Array<[string, string, string?]> = [
     ["Lãi trước quảng cáo", `${formatMetric("acos", g.marginPct)} giá trị bán`],
     ["Đơn thất thu", formatMetric("acos", g.lostPct)],
+    ["Chi phí khác", g.other ? `${formatMetric("acos", g.other.pct)} ${OTHER_BASE_LABEL[g.other.base]}` : "Chưa nhập"],
     ["ROAS hòa vốn", g.breakEvenRoas === null ? "Không có lãi" : formatSeller("roas", g.breakEvenRoas)],
     ["Lãi ước tính sau quảng cáo", `${profit < 0 ? "−" : ""}${formatSeller("spend", Math.round(Math.abs(profit)))}`, profit < 0 ? "text-danger-text" : undefined],
   ];
   return (
     <div data-slot="ads-margin" className="space-y-2 lg:col-span-3">
       <p className="text-xs font-medium text-muted-foreground">
-        Lãi trong kỳ, theo file Salework {formatDate(g.from)} – {formatDate(g.to)}
+        Lãi trong kỳ, theo đơn đặt {formatDate(g.from)} – {formatDate(g.to)}
       </p>
-      <dl className="grid grid-cols-2 gap-2 text-xs lg:grid-cols-4">
+      <dl className="grid grid-cols-2 gap-2 text-xs lg:grid-cols-5">
         {cells.map(([k, v, tone]) => (
           <div key={k} className="rounded-lg bg-ads-surface-strong px-2.5 py-2">
             <dt className="text-muted-foreground">{k}</dt>

@@ -8,7 +8,7 @@
 // A campaign is judged only when the margin of ALL its products is reliable
 // (margins/margin.ts); otherwise it is listed under `skipped` with the reason.
 // ============================================================
-import { MARGIN_MIN_ORDERS, marginOf } from "../margins/margin.ts";
+import { MARGIN_MIN_ORDERS, marginOf, otherShare, type OtherRate } from "../margins/margin.ts";
 import type { StoredShopMargins } from "../margins/store.ts";
 import { DEFAULT_RULES_CONFIG, evaluateCampaign, type RuleAction, type RuleResult, type RulesConfig } from "./rules.ts";
 
@@ -103,19 +103,19 @@ export function valueRatioOf(itemIds: string[], shop: StoredShopMargins, sales: 
 }
 
 function skipReason(c: WeeklyCampaign, shop: StoredShopMargins | undefined): string | null {
-  if (!shop) return "Shop chưa có file Salework";
+  if (!shop) return "Shop chưa có số liệu phí và giá vốn";
   const known = shop.products.filter((p) => c.itemIds.includes(p.itemId));
   const missing = c.itemIds.length - known.length;
   if (!c.itemIds.length) return "Chưa biết sản phẩm của chiến dịch";
-  if (missing > 0) return c.itemIds.length === 1 ? "Sản phẩm không có trong file Salework" : `${missing}/${c.itemIds.length} sản phẩm không có trong file Salework`;
+  if (missing > 0) return c.itemIds.length === 1 ? "Sản phẩm chưa có số liệu phí" : `${missing}/${c.itemIds.length} sản phẩm chưa có số liệu phí`;
   const m = marginOf(known);
-  if (!m) return "File Salework không có giá trị bán của sản phẩm";
-  if (m.missingCost) return "Thiếu giá vốn trong Salework";
-  return m.reliable ? null : `File Salework mới có ${m.orders} đơn (cần ≥ ${MARGIN_MIN_ORDERS})`;
+  if (!m) return "Chưa có giá trị bán của sản phẩm";
+  if (m.missingCost) return "Thiếu giá vốn";
+  return m.reliable ? null : `Mới có ${m.orders} đơn (cần ≥ ${MARGIN_MIN_ORDERS})`;
 }
 
-export function buildWeeklyPlan(input: { campaigns: WeeklyCampaign[]; margins: StoredShopMargins[]; sales: Map<string, ItemAdsSales>; now: Date; config?: RulesConfig }): WeeklyPlan {
-  const cfg = input.config ?? DEFAULT_RULES_CONFIG;
+export function buildWeeklyPlan(input: { campaigns: WeeklyCampaign[]; margins: StoredShopMargins[]; sales: Map<string, ItemAdsSales>; now: Date; config?: RulesConfig; otherRates?: ReadonlyMap<string, OtherRate> }): WeeklyPlan {
+  const base = input.config ?? DEFAULT_RULES_CONFIG;
   const shops = new Map(input.margins.map((m) => [m.shopId, m]));
   const shopSpend = new Map<string, number>();
   for (const c of input.campaigns) shopSpend.set(c.shopId, (shopSpend.get(c.shopId) ?? 0) + c.spend);
@@ -129,6 +129,10 @@ export function buildWeeklyPlan(input: { campaigns: WeeklyCampaign[]; margins: S
     }
     const known = shop.products.filter((p) => c.itemIds.includes(p.itemId));
     const gross = known.reduce((s, p) => s + p.grossValue, 0);
+    const net = known.reduce((s, p) => s + p.netRevenue, 0);
+    // the costs typed in by the owner replace the default share
+    const other = input.otherRates?.get(c.shopId);
+    const cfg = other ? { ...base, otherCostRatio: otherShare(other, net, gross) } : base;
     const valueRatio = valueRatioOf(c.itemIds, shop, input.sales.get(c.shopId) ?? null);
     const result = evaluateCampaign(
       {
@@ -146,7 +150,7 @@ export function buildWeeklyPlan(input: { campaigns: WeeklyCampaign[]; margins: S
         lastConfigChangeAt: c.lastConfigChangeAt,
         now: input.now,
         costRatio: known.reduce((s, p) => s + p.cost, 0) / gross,
-        netRevenueRatio: known.reduce((s, p) => s + p.netRevenue, 0) / gross,
+        netRevenueRatio: net / gross,
         valueRatio: valueRatio.value,
         shopCostShare: shopSpend.get(c.shopId) ? c.spend / shopSpend.get(c.shopId)! : 0,
         protectedCampaign: isSeasonal(c),
