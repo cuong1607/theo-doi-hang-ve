@@ -83,6 +83,7 @@ export const APP_NAV: Record<AppId, NavGroup[]> = {
       label: "Phân tích",
       items: [
         { title: "Quảng cáo", href: "/shopee/ads", icon: "megaphone", permission: "channel:view", flag: "shopeeAds" },
+        { title: "Việc tuần này", href: "/shopee/ads/weekly", icon: "list-checks", permission: "cost:view", flag: "shopeeAds" },
         { title: "Phân tích sản phẩm", href: "/shopee/product-analytics", icon: "chart", permission: "channel:view", flag: "shopeeAds" },
         { title: "Sản phẩm cần chú ý", href: "/shopee/product-analytics?health=ATTENTION", icon: "siren", permission: "channel:view", flag: "shopeeAds" },
         { title: "Phí sàn & lãi", href: "/shopee/margins", icon: "calculator", permission: "cost:view", flag: "shopeeAds" },

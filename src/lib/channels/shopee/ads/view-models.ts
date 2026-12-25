@@ -64,6 +64,8 @@ export interface AdsOverviewMetrics {
   spark: Record<keyof AdsMetricValues, number[]>;
   /** Σ daily budget × days of the period, for "x% ngân sách đã dùng" (0 = unknown → "—"). */
   budget: number;
+  /** Real data: what `budget` covers — the spend of those campaigns, how many they are, and how many that spent have no known budget. */
+  budgetUse?: { spend: number; campaigns: number; unknown: number };
   /**
    * Real data only: shop-level total minus Σ product campaigns for the same
    * range ("Chưa có trong danh sách chiến dịch" — source not identified by Shopee).
@@ -133,6 +135,8 @@ export interface AdsCampaignRow {
   margin?: AdsCampaignMargin | null;
   /** Scheduled end (ISO); null = no end date; absent = not known (fixture). */
   endAt?: string | null;
+  /** Real data: when budget, target and status were last read from Shopee (they are read every few hours). */
+  settingsReadAt?: string | null;
   /** Spend / revenue per bucket, for the expanded row mini trend. */
   trend: Array<{ label: string; spend: number; revenue: number }>;
   topProducts: AdsAdvertisedProduct[];
@@ -271,6 +275,8 @@ export interface AdsIntradayData {
 export interface AdsDashboardData {
   filters: AdsFilters;
   previousRange: { from: string; to: string };
+  /** Real data: first day on which every selected shop has ads numbers (null = none yet). Earlier days are missing, not 0. */
+  dataFrom?: string | null;
   granularity: "hour" | "day" | "week";
   shops: AdsShopOption[];
   overview: AdsOverviewMetrics;

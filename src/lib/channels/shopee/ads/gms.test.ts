@@ -106,6 +106,7 @@ function memoryDb(tables: Record<string, Row[]>) {
       match: chain((m: Row) => void tests.push((r) => Object.entries(m).every(([c, v]) => r[c] === v))),
       in: chain((c: string, v: unknown[]) => void tests.push((r) => v.includes(r[c]))),
       not: chain((c: string) => void tests.push((r) => r[c] != null)),
+      gt: chain((c: string, v: number) => void tests.push((r) => Number(r[c]) > v)),
       gte: chain((c: string, v: string) => void tests.push((r) => String(r[c]) >= v)),
       lte: chain((c: string, v: string) => void tests.push((r) => String(r[c]) <= v)),
       or: chain(() => {}),
@@ -238,5 +239,20 @@ test("dashboard: the campaign is listed under its Seller Center name, counted in
   assert.equal(row.shopLevel, true);
   assert.equal(d.campaigns.find((c) => c.id === "dead")!.shopLevel, false, "refused but without numbers: unknown, not labelled");
   assert.equal(d.overview.outsideProductCampaigns?.spend, 100_000);
+  // budget use compares the spend and the budget of the SAME campaigns (700k of 1 tr, not the shop's 800k)
+  assert.deepEqual([d.overview.budget, d.overview.budgetUse], [1_000_000, { spend: 700_000, campaigns: 1, unknown: 0 }]);
   assert.deepEqual(d.alerts.map((a) => [a.displayName, a.signals[0].rule]), [["Chiến dịch Tự Động Chọn Sản phẩm (cấp độ Shop)", "below_target"]]);
+});
+
+test("dashboard: a previous period that begins before the first stored day is not compared (missing is not 0)", async () => {
+  const day = { expense: 100_000, impression: 1000, clicks: 100, direct_order: 1, broad_order: 2, direct_gmv: 0, broad_gmv: 900_000, broad_item_sold: 2 };
+  const load = async (first: string) => {
+    const base = memoryDb({ shops: [{ id: "s", shop_name: "Shop mẫu", region: "VN", timezone: "Asia/Ho_Chi_Minh", channel: "shopee", data_source: "live", is_active: true }], shopee_ads_shop_daily_performance: [{ shop_id: "s", report_date: "2026-01-01", impression: 0 }, { shop_id: "s", report_date: first, impression: 5 }] });
+    const db = Object.assign(base, { rpc: (fn: string, a: { p_from: string }) => ({ order: () => ({ range: async () => ({ data: fn === "ads_dashboard_shop_daily" ? [{ ...day, report_date: a.p_from }] : [], error: null }) }), then: (ok: (v: unknown) => unknown) => Promise.resolve({ data: [], error: null }).then(ok) }) });
+    return new RealAdsDashboardSource(db as unknown as SupabaseClient, { now: () => NOW }).load({ preset: "custom", from: "2026-12-18", to: "2026-12-24", shop: "all", status: "all", type: "all" } as never);
+  };
+  const full = await load("2026-12-11"); // = first day of the previous period
+  assert.deepEqual([full.dataFrom, full.overview.previous.spend], ["2026-12-11", 100_000]);
+  const partial = await load("2026-12-12");
+  assert.deepEqual([partial.dataFrom, partial.overview.previous.spend, partial.overview.current.spend], ["2026-12-12", 0, 100_000]);
 });

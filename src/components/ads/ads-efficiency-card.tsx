@@ -67,8 +67,8 @@ export function AdsEfficiencyCard({ metric, value, delay = 0 }: { metric: AdsTar
   );
 }
 
-/** "72% ngân sách đã dùng" — spend vs the period budget of the listed campaigns. */
-export function AdsBudgetUsage({ spend, budget }: { spend: number; budget: number }) {
+/** "72% ngân sách đã dùng" — spend vs daily budget × days with spend, of the campaigns whose budget is known. */
+export function AdsBudgetUsage({ spend, budget, campaigns, unknown = 0 }: { spend: number; budget: number; campaigns?: number; unknown?: number }) {
   const ratio = budget > 0 ? spend / budget : 0;
   const pct = Math.round(ratio * 100);
   const tone = ratio >= 0.95 ? "bg-metric-acos" : ratio >= 0.8 ? "bg-metric-cpc" : "ads-gradient-primary";
@@ -84,6 +84,12 @@ export function AdsBudgetUsage({ spend, budget }: { spend: number; budget: numbe
       <p className="text-sm">
         <span className="font-semibold tabular-nums">{budget > 0 ? `${pct}%` : "—"}</span> <span className="text-muted-foreground">ngân sách đã dùng</span>
       </p>
+      {campaigns !== undefined ? (
+        <p className="text-xs text-muted-foreground">
+          {campaigns ? `Tính trên ${campaigns} chiến dịch có ngân sách ngày, theo ngân sách hiện tại.` : "Shopee không trả về ngân sách ngày của các chiến dịch này."}
+          {campaigns && unknown ? ` ${unknown} chiến dịch khác không có số ngân sách.` : ""}
+        </p>
+      ) : null}
     </div>
   );
 }

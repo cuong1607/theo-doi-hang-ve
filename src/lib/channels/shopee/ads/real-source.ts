@@ -56,7 +56,7 @@ interface ShopDailyRow {
   broad_item_sold?: Num;
 }
 
-interface CampaignAggRow extends Omit<ShopDailyRow, "report_date"> {
+export interface CampaignAggRow extends Omit<ShopDailyRow, "report_date"> {
   campaign_id: string;
   shop_id: string;
   provider_campaign_id: string;
@@ -68,6 +68,8 @@ interface CampaignAggRow extends Omit<ShopDailyRow, "report_date"> {
   daily_budget: Num;
   roas_target: Num;
   provider_end_at?: string | null;
+  /** When the campaign settings (budget, target, status) were last read. */
+  last_synced_at?: string | null;
   item_ids: string[] | null;
   daily: Array<{ d: string; e: Num; g: Num }> | null;
   /** ADS-3A.2 (migration 00068): advertised items' metadata; absent on an older RPC. */
@@ -157,6 +159,34 @@ export function totalsOf(rows: Array<Omit<ShopDailyRow, "report_date">>): AdsTot
   );
 }
 
+/**
+ * PostgREST returns at most 1000 rows per request (also for set-returning
+ * RPCs): five shops have ~2000 campaigns, so the result is read in ordered
+ * pages — a silently truncated campaign list hid campaigns and inflated
+ * "Chưa có trong danh sách chiến dịch".
+ */
+export async function readAdsRpc<T>(db: SupabaseClient, fn: string, args: Record<string, unknown>, orderBy: string): Promise<T[]> {
+  const out: T[] = [];
+  for (let from = 0; ; from += RPC_PAGE) {
+    const { data, error } = await db.rpc(fn, args).order(orderBy).range(from, from + RPC_PAGE - 1);
+    if (error) throw new AdsDataUnavailableError(new Error(`${fn}: ${error.message}`));
+    const rows = (data ?? []) as T[];
+    out.push(...rows);
+    if (rows.length < RPC_PAGE) return out;
+  }
+}
+
+/** First day each shop has ads numbers (days Shopee answered with zeros before that do not count). Shops without any are absent. */
+export async function loadAdsFirstDates(db: SupabaseClient, shopIds: string[]): Promise<Map<string, string>> {
+  const rows = await mapWithConcurrency(shopIds, 3, async (shopId) => {
+    const { data, error } = await db.from("shopee_ads_shop_daily_performance").select("report_date").eq("shop_id", shopId).gt("impression", 0).order("report_date", { ascending: true }).limit(1);
+    if (error) throw new AdsDataUnavailableError(error);
+    const first = ((data ?? []) as Array<{ report_date: string }>)[0]?.report_date;
+    return first ? ([[shopId, String(first).slice(0, 10)]] as Array<[string, string]>) : [];
+  });
+  return new Map(rows.flat());
+}
+
 const SPARK_KEYS: Array<keyof AdsMetricValues> = [
   "spend", "revenue", "orders", "directRevenue", "directOrders", "clicks", "impressions", "itemsSold",
   "roas", "acos", "ctr", "cpc", "conversionRate", "directRoas", "directAcos", "directConversionRate",
@@ -177,21 +207,8 @@ export class RealAdsDashboardSource implements AdsDashboardSource {
     this.now = opts.now ?? (() => new Date());
   }
 
-  /**
-   * PostgREST returns at most 1000 rows per request (also for set-returning
-   * RPCs): five shops have ~2000 campaigns, so the result is read in ordered
-   * pages — a silently truncated campaign list hid campaigns and inflated
-   * "Chưa có trong danh sách chiến dịch".
-   */
-  private async rpc<T>(fn: string, args: Record<string, unknown>, orderBy: string): Promise<T[]> {
-    const out: T[] = [];
-    for (let from = 0; ; from += RPC_PAGE) {
-      const { data, error } = await this.db.rpc(fn, args).order(orderBy).range(from, from + RPC_PAGE - 1);
-      if (error) throw new AdsDataUnavailableError(new Error(`${fn}: ${error.message}`));
-      const rows = (data ?? []) as T[];
-      out.push(...rows);
-      if (rows.length < RPC_PAGE) return out;
-    }
+  private rpc<T>(fn: string, args: Record<string, unknown>, orderBy: string): Promise<T[]> {
+    return readAdsRpc<T>(this.db, fn, args, orderBy);
   }
 
   /** Campaigns the product reports refuse; the ones that still have numbers are shop-level (gms.ts). */
@@ -215,7 +232,10 @@ export class RealAdsDashboardSource implements AdsDashboardSource {
     const prevRange = adsPreviousRange(filters);
 
     // "Hôm nay" is partial: no campaign-level comparison with a full yesterday → the read is skipped
-    const comparable = filters.preset !== "today";
+    // the stored numbers start on a different day per shop: a period that begins before it is not complete
+    const firstDates = await loadAdsFirstDates(this.db, shopIds);
+    const dataFrom = [...firstDates.values()].sort().at(-1) ?? null;
+    const comparable = filters.preset !== "today" && (dataFrom === null || dataFrom <= prevRange.from);
     // independent reads, bounded fan-out (repo rule: no Promise.all in Shopee code)
     const tz = selected[0]?.timezone || "Asia/Ho_Chi_Minh";
     const today = shopToday(now, tz);
@@ -325,6 +345,7 @@ export class RealAdsDashboardSource implements AdsDashboardSource {
         sameHours: sameHoursByCampaign.get(c.campaign_id) ?? null,
         margin: campaignMargin(marginIndex, c.shop_id, items),
         endAt: c.provider_end_at,
+        settingsReadAt: c.last_synced_at ?? null,
         trend: granularity === "day" ? days.filter((d) => dayKeys.has(d)).map((d) => ({ label: dayLabel(d), spend: dailyByDate.get(d)?.e ?? 0, revenue: dailyByDate.get(d)?.g ?? 0 })) : [],
         // Shopee reports metrics per CAMPAIGN, not per item: per-product numbers only when the campaign has exactly one item
         topProducts: items.map((itemId) => ({
@@ -351,12 +372,17 @@ export class RealAdsDashboardSource implements AdsDashboardSource {
     const campaignTotals = totalsOf(campaignAgg);
     const outsideProductCampaigns = curDaily.length > 0 ? deriveMetrics(subtractTotals(totalsOf(curDaily), campaignTotals)) : null;
 
+    // budget use: only campaigns whose daily budget is known, spend and budget of the SAME campaigns
+    const budgeted = allRows.filter((r) => r.periodBudget !== null);
+    const budgetUse = { spend: budgeted.reduce((s, r) => s + r.metrics.spend, 0), campaigns: budgeted.length, unknown: allRows.filter((r) => r.metrics.spend > 0 && r.periodBudget === null).length };
+
     return {
       filters,
+      dataFrom,
       previousRange: prevRange,
       granularity,
       shops: shops.map((s) => ({ id: s.id, name: s.shop_name })),
-      overview: { current, previous, spark, budget: 0, outsideProductCampaigns },
+      overview: { current, previous, spark, budget: budgeted.reduce((s, r) => s + (r.periodBudget ?? 0), 0), budgetUse, outsideProductCampaigns },
       trend,
       campaigns,
       statusCounts,

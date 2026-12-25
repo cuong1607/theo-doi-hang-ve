@@ -170,7 +170,7 @@ export default async function ShopeeAdsPage({ searchParams }: { searchParams: Pr
 }
 
 function Dashboard({ data, table, query, real, connected, liveShops }: { data: AdsDashboardData; table: ReturnType<typeof parseAdsTableQuery>; query: Record<string, string | undefined>; real: boolean; connected: number; liveShops: number }) {
-  const { current: cur, budget } = data.overview;
+  const { current: cur, budget, budgetUse } = data.overview;
   const paged = queryCampaigns(data.campaigns, table);
   const split = adsScopeSplit(cur, data.overview.outsideProductCampaigns);
 
@@ -184,6 +184,11 @@ function Dashboard({ data, table, query, real, connected, liveShops }: { data: A
             Hôm nay — dữ liệu có thể chưa hoàn tất.
           </p>
         )}
+        {data.dataFrom && data.filters.preset !== "today" && data.dataFrom > data.previousRange.from ? (
+          <p role="status" data-slot="ads-data-from" className="mb-4 rounded-sm bg-warning-soft px-3 py-2 text-sm text-warning-text">
+            Hệ thống chỉ có đủ số liệu quảng cáo từ ngày {formatAdsRange(data.dataFrom, data.dataFrom)}. {data.dataFrom > data.filters.from ? "Kỳ đang xem thiếu những ngày trước đó và không so được với kỳ trước." : "Kỳ trước chưa đủ số liệu nên không hiện so sánh."}
+          </p>
+        ) : null}
         <AdsPerformancePanel perf={buildPerformance(data)} current={cur} />
         {split ? (
           <p data-slot="ads-scope-split" className="mt-3 text-sm text-muted-foreground">
@@ -249,7 +254,7 @@ function Dashboard({ data, table, query, real, connected, liveShops }: { data: A
             <AdsEfficiencyCard metric="ctr" value={cur.ctr} />
             <AdsEfficiencyCard metric="cpc" value={cur.cpc} />
             <AdsEfficiencyCard metric="conversionRate" value={cur.conversionRate} />
-            <AdsBudgetUsage spend={cur.spend} budget={budget} />
+            <AdsBudgetUsage spend={budgetUse?.spend ?? cur.spend} budget={budget} campaigns={budgetUse?.campaigns} unknown={budgetUse?.unknown} />
           </div>
         </AdsSection>
       </div>

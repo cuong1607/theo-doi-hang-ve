@@ -22,7 +22,7 @@ import { ADS_METRIC_DEFS, adsDeltaPercent, formatInt, formatMetric, formatMetric
 import { ADS_SELLER_LABELS, belowBreakEven, belowRoasTarget, formatSeller, spentWithoutOrder } from "@/lib/channels/shopee/ads/performance";
 import { profitAfterAds } from "@/lib/channels/shopee/ads/campaign-margin";
 import type { AdsAdvertisedProduct, AdsCampaignRow, AdsCampaignStatus, AdsCampaignType, AdsFilters } from "@/lib/channels/shopee/ads/view-models";
-import { formatDate } from "@/lib/ui/format";
+import { formatDate, formatDateTime } from "@/lib/ui/format";
 import { buildListHref } from "@/lib/ui/list-query";
 import { DataTablePagination } from "@/components/patterns/data-table-pagination";
 import { FilterBar, FilterSelect, SearchInput, useFilterNav } from "@/components/patterns/filter-bar";
@@ -290,6 +290,7 @@ function CampaignDetail({ row, showMargin }: { row: AdsCampaignRow; showMargin: 
         {row.provider && (
           <p className="text-[11px] text-muted-foreground">
             Shopee: trạng thái <span className="font-mono">{row.provider.status}</span> · giá thầu <span className="font-mono">{row.provider.biddingMethod ?? "—"}</span> · vị trí <span className="font-mono">{row.provider.placement ?? "—"}</span> · ID <span className="font-mono">{row.provider.campaignId}</span>
+            {row.settingsReadAt ? <> · ngân sách, mục tiêu, trạng thái đọc lúc {formatDateTime(row.settingsReadAt)}</> : null}
           </p>
         )}
       </div>

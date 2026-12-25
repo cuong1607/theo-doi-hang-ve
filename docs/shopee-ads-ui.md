@@ -65,6 +65,8 @@ Thứ tự trên trang:
   - Rê chuột hoặc phím mũi tên xem số thật; có bảng số liệu.
 - **"Hôm nay"** chưa hết ngày nên chỉ so các giờ đã xong với cùng giờ hôm qua; thiếu giờ thì không hiện so sánh.
 - **Bảng**: % kỳ trước đọc thêm `ads_dashboard_campaigns` cho kỳ liền trước (khi xem "Hôm nay" thì so các giờ đã xong với cùng giờ hôm qua của chính chiến dịch đó). Ngân sách "—" nghĩa là Shopee trả về 0 hoặc chưa đặt; ý nghĩa của số 0 chưa được xác nhận.
+- **Thiếu ngày:** số liệu của shop chỉ có từ lần đồng bộ đầu. Kỳ trước bắt đầu trước ngày đó thì không so sánh và có ghi chú (`dataFrom`).
+- **Ngân sách đã dùng:** chi phí ÷ (ngân sách ngày hiện tại × số ngày có chi phí), chỉ tính chiến dịch có ngân sách ngày. Chi tiết chiến dịch ghi lúc đọc ngân sách / mục tiêu / trạng thái (mỗi 6 giờ).
 - **Token màu** (`globals.css`, có biến thể `.dark`): `ads-primary` là cam Shopee, nền xám trung tính, `metric-*` cho từng chỉ số. `/shopee/product-analytics` dùng chung các token này.
 - **Phông chữ**: ứng dụng "Phân tích Shopee" (`data-app-shell="shopee"`) dùng Geist. `--font-sans` trong `globals.css` tự trỏ vào chính nó nên các trang khác đang rơi về phông có chân của trình duyệt.
 - **Chuyển động**: CSS thuần, vào trang chạy một lần; `prefers-reduced-motion` tắt hết.
