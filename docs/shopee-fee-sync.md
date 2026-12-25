@@ -48,6 +48,8 @@ SELECT, không thêm trigger, không ghi vào phiếu nhập, hóa đơn, công 
   (`src/lib/inventory-cost/purchase-cost.ts`; sửa một nơi thì phải sửa cả hai). Combo = tổng thành phần, thiếu giá một thành phần thì coi là chưa có.
 - Khớp với đơn Shopee theo thứ tự: phân loại đã nối tay, mã hàng trùng nhau (không phân biệt hoa thường), phân loại đã nối tự động, mã theo
   bảng của Salework. Mã trùng hai sản phẩm thì không đoán.
+- Mã có tên họa tiết sau dấu cách (`tham_2mx3m hoa_ 17_2mx3m`) mà không khớp đủ mã thì lấy giá của mã gốc trước dấu cách (FEES-4,
+  migration 00095), với điều kiện mã gốc là mã của đúng một sản phẩm đang dùng. Giá nhập tay cho mã đầy đủ được ưu tiên hơn.
 - Tab Giá vốn (`shopee_cost_coverage`) cho biết phần lấy từ Kế toán và các mã chưa lấy được, kèm lý do.
 
 Mã nào Kế toán chưa có giá thì mới dùng bảng `shopee_sku_costs`, theo mã hàng, dùng chung mọi shop:

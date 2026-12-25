@@ -75,7 +75,8 @@ function MissingRow({ item }: { item: Item }) {
       <TableCell className="max-w-[26rem] whitespace-normal">
         <p className="font-mono text-xs break-all">{item.sku}</p>
         {item.name ? <p className="line-clamp-1 text-xs text-muted-foreground">{item.name}</p> : null}
-        {item.reason ? <p className="text-xs text-muted-foreground">{REASON[item.reason]}</p> : null}
+        {item.reason && item.source !== "accounting_base" ? <p className="text-xs text-muted-foreground">{REASON[item.reason]}</p> : null}
+        {item.source === "accounting_base" ? <p className="text-xs text-muted-foreground">Theo mã gốc trong Kế toán{item.baseSku ? <>: <span className="font-mono">{item.baseSku}</span></> : null}</p> : null}
       </TableCell>
       <TableCell className="text-right tabular-nums">{item.orders.toLocaleString("vi-VN")}</TableCell>
       <TableCell className="text-right tabular-nums">{formatCurrency(item.value)}</TableCell>
@@ -103,7 +104,7 @@ function MissingRow({ item }: { item: Item }) {
             </LoadingButton>
           </form>
         )}
-        {item.unitCost && !result?.ok ? <p className="mt-1 text-xs text-muted-foreground">Đang dùng {formatCurrency(item.unitCost)}, {item.source === "manual" ? "nhập tay" : "từ file Salework"}</p> : null}
+        {item.unitCost && !result?.ok ? <p className="mt-1 text-xs text-muted-foreground">Đang dùng {formatCurrency(item.unitCost)}, {item.source === "manual" ? "nhập tay" : item.source === "accounting_base" ? "từ Kế toán" : "từ file Salework"}</p> : null}
         {result && !result.ok ? <Callout tone="danger">{result.message}</Callout> : null}
       </TableCell>
     </TableRow>

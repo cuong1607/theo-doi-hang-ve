@@ -115,13 +115,13 @@ export async function loadFeeOverview(db: SupabaseClient, shopIds: string[]): Pr
   };
 }
 
-/** null = no cost price at all. */
-export type CostSource = "accounting" | "manual" | "salework" | null;
+/** accounting_base = accounting price of the SKU without its pattern (migration 00095); null = no cost price at all. */
+export type CostSource = "accounting" | "accounting_base" | "manual" | "salework" | null;
 
 export interface CostCoverage {
   sources: Array<{ source: CostSource; skus: number; value: number }>;
-  /** SKUs sold without an accounting price (at most 200): no product with that SKU, two of them, or no receipt / VAT yet. */
-  unmatched: Array<MissingCost & { source: CostSource; unitCost: number | null; reason: "not_found" | "duplicate" | "no_price" }>;
+  /** SKUs whose full code has no accounting price (at most 200): no product with that SKU, two of them, or no receipt / VAT yet. */
+  unmatched: Array<MissingCost & { source: CostSource; unitCost: number | null; reason: "not_found" | "duplicate" | "no_price"; baseSku?: string | null }>;
 }
 
 /** FEES-3: where the cost prices of the last 30 days' sales come from. Accounting is only read (migration 00094). */

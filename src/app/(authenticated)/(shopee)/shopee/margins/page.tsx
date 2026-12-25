@@ -244,6 +244,7 @@ export default async function ShopeeMarginsPage({ searchParams }: { searchParams
 
 const SOURCES: Array<{ source: CostSource; label: string }> = [
   { source: "accounting", label: "Kế toán" },
+  { source: "accounting_base", label: "Kế toán, theo mã gốc" },
   { source: "manual", label: "Nhập tay ở đây" },
   { source: "salework", label: "File Salework" },
   { source: null, label: "Chưa có giá vốn" },
@@ -296,10 +297,10 @@ function Costs({ coverage, missing }: { coverage: CostCoverage | null; missing: 
         {items.length ? (
           <details data-slot="missing-costs" open={none > 0 && items.length <= 10}>
             <summary className="cursor-pointer text-sm font-medium">
-              {coverage ? "Mã hàng không lấy được giá từ Kế toán" : "Mã hàng chưa có giá vốn"} ({items.length >= 200 ? "200 mã bán nhiều nhất" : items.length.toLocaleString("vi-VN")})
+              {coverage ? "Mã hàng không trùng đúng mã trong Kế toán" : "Mã hàng chưa có giá vốn"} ({items.length >= 200 ? "200 mã bán nhiều nhất" : items.length.toLocaleString("vi-VN")})
             </summary>
             <div className="mt-2 space-y-2">
-              <p className="text-sm text-muted-foreground">Giá nhập ở đây chỉ dùng cho trang này, không ghi sang Kế toán. Khi Kế toán có giá của mã đó, hệ thống tự dùng giá Kế toán.</p>
+              <p className="text-sm text-muted-foreground">Mã có tên họa tiết sau dấu cách thì lấy giá của mã gốc trong Kế toán. Họa tiết nào giá khác thì nhập giá riêng ở đây. Giá nhập ở đây chỉ dùng cho trang này, không ghi sang Kế toán.</p>
               <MissingCosts items={items} />
             </div>
           </details>

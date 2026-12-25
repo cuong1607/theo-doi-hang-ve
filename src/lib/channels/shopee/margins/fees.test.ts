@@ -199,11 +199,14 @@ test("cost list: the newest price, SKUs only sold with others, and the variation
   assert.deepEqual(models, [{ itemId: "1", modelId: "11", sku: "ga-1" }, { itemId: "2", modelId: "0", sku: "coc" }]);
 });
 
-test("accounting costs are only read: migration 00094 changes nothing outside the Shopee pages", () => {
-  const sql = readFileSync(new URL("../../../../../supabase/migrations/00094_shopee_accounting_costs.sql", import.meta.url), "utf8").replace(/--.*$/gm, "");
-  assert.doesNotMatch(sql, /\b(INSERT|UPDATE|DELETE|TRUNCATE|DROP|TRIGGER|ALTER|LOCK)\b/i);
-  const created = [...sql.matchAll(/CREATE (?:OR REPLACE )?(\w+) public\.(\w+)/g)].map((m) => `${m[1]} ${m[2]}`);
-  assert.deepEqual(created, ["VIEW accounting_product_costs", "VIEW shopee_accounting_costs", "VIEW shopee_costed_fee_lines", "VIEW shopee_costed_sales_lines", "FUNCTION shopee_business_days", "FUNCTION shopee_cost_coverage"]);
+test("accounting costs are only read: migrations 00094 and 00095 change nothing outside the Shopee pages", () => {
+  const read = (name: string) => readFileSync(new URL(`../../../../../supabase/migrations/${name}.sql`, import.meta.url), "utf8").replace(/--.*$/gm, "");
+  const created = (sql: string) => [...sql.matchAll(/CREATE (?:OR REPLACE )?(\w+) public\.(\w+)/g)].map((m) => `${m[1]} ${m[2]}`);
+  const costs = read("00094_shopee_accounting_costs");
+  const base = read("00095_shopee_base_sku_costs");
+  for (const sql of [costs, base]) assert.doesNotMatch(sql, /\b(INSERT|UPDATE|DELETE|TRUNCATE|DROP|TRIGGER|ALTER|LOCK)\b/i);
+  assert.deepEqual(created(costs), ["VIEW accounting_product_costs", "VIEW shopee_accounting_costs", "VIEW shopee_costed_fee_lines", "VIEW shopee_costed_sales_lines", "FUNCTION shopee_business_days", "FUNCTION shopee_cost_coverage"]);
+  assert.deepEqual(created(base), ["FUNCTION shopee_base_sku", "VIEW shopee_costed_fee_lines", "VIEW shopee_costed_sales_lines", "FUNCTION shopee_cost_coverage"]);
 });
 
 test("cost coverage: numbers arrive as numbers, an unknown price stays null", async () => {
