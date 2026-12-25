@@ -163,9 +163,18 @@ test("job: orders missing from a batch are read on their own", async () => {
   assert.equal(new Set(w.saved.map((l) => l.orderId)).size, 20);
 });
 
+test("job: a batch read that times out or is not allowed never stops the reading", async () => {
+  for (const [code, tries] of [["timeout", 3], ["error_permission", 1], ["error_server", 3]] as const) {
+    let batch = 0;
+    const w = world({ listReleased: async () => ({ orders: sns(100), more: false }), payouts: async () => (batch++, Promise.reject(err(code))), payout: async (_c, id) => payout(id) });
+    assert.equal((await w.run()).kind, "done", code);
+    assert.deepEqual([batch, new Set(w.saved.map((l) => l.orderId)).size], [tries, 100], code);
+  }
+});
+
 test("job: login and speed errors stop it; the mark does not move", async () => {
   for (const code of ["error_auth", "too_many_requests"]) {
-    const w = world({ listReleased: async () => ({ orders: sns(5), more: false }), payouts: async () => Promise.reject(err(code)) });
+    const w = world({ listReleased: async () => ({ orders: sns(5), more: false }), payouts: async () => Promise.reject(err(code)), payout: async () => Promise.reject(err(code)) });
     await assert.rejects(w.run());
     assert.deepEqual([w.updates, w.saved], [[], []]);
   }

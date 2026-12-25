@@ -78,7 +78,7 @@ export interface FeeShopStatus {
   enabled: boolean;
   /** Orders paid out before this moment are stored. */
   syncedTo: string | null;
-  job: { status: string; orders: number; error: string | null } | null;
+  job: { status: string; orders: number; error: string | null; updatedAt: string | null; nextAttemptAt: string | null; /** Why the fast read (20 orders at a time) is not used. */ slow: string | null } | null;
 }
 
 export interface MissingCost {
@@ -98,14 +98,14 @@ export async function loadFeeOverview(db: SupabaseClient, shopIds: string[]): Pr
   if (!shopIds.length) return { shops: new Map(), skuCount: 0, missing: [] };
   const settings = await db.from("shopee_fee_sync_settings").select("shop_id, enabled, synced_to").in("shop_id", shopIds);
   if (settings.error) throw new Error(`shopee_fee_sync_settings: ${settings.error.message}`);
-  const jobs = await db.from("channel_sync_jobs").select("shop_id, status, records_fetched, error_message, metadata").eq("sync_type", FEE_SYNC_TYPE).in("shop_id", shopIds).order("created_at", { ascending: false }).limit(50);
+  const jobs = await db.from("channel_sync_jobs").select("shop_id, status, records_fetched, error_message, updated_at, next_attempt_at, metadata").eq("sync_type", FEE_SYNC_TYPE).in("shop_id", shopIds).order("created_at", { ascending: false }).limit(50);
   const costs = await db.from("shopee_sku_costs").select("sku", { count: "exact", head: true });
   const missing = await db.rpc("shopee_missing_sku_costs", { p_shop_ids: shopIds });
   const failed = jobs.error ?? costs.error ?? missing.error;
   if (failed) throw new Error(`shopee fees: ${failed.message}`);
   const latest = new Map<string, FeeShopStatus["job"]>();
-  for (const j of (jobs.data ?? []) as Array<{ shop_id: string; status: string; records_fetched: number; error_message: string | null; metadata: { skipped?: string } | null }>) {
-    if (!latest.has(j.shop_id) && !j.metadata?.skipped) latest.set(j.shop_id, { status: j.status, orders: j.records_fetched, error: j.error_message });
+  for (const j of (jobs.data ?? []) as Array<{ shop_id: string; status: string; records_fetched: number; error_message: string | null; updated_at: string | null; next_attempt_at: string | null; metadata: { skipped?: string; batchError?: string } | null }>) {
+    if (!latest.has(j.shop_id) && !j.metadata?.skipped) latest.set(j.shop_id, { status: j.status, orders: j.records_fetched, error: j.error_message, updatedAt: j.updated_at ?? null, nextAttemptAt: j.next_attempt_at ?? null, slow: j.metadata?.batchError ?? null });
   }
   const rows = new Map(((settings.data ?? []) as Array<{ shop_id: string; enabled: boolean; synced_to: string | null }>).map((s) => [s.shop_id, s]));
   return {

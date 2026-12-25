@@ -60,11 +60,11 @@ export class RealFeeReader implements FeeReader {
     assertFeeReadRequest(method, path);
     const accessToken = await this.connections.getValidAccessToken(ctx.shopId);
     try {
-      const { data } = await this.track(`v2.payment.${path.split("/").pop()}`, () => this.client.request({ path, method, idempotent: true, shop: { externalShopId: ctx.externalShopId, accessToken }, ...input, logShopId: ctx.shopId }));
+      const { data } = await this.track(`v2.payment.${path.split("/").pop()}`, () => this.client.request({ path, method, shop: { externalShopId: ctx.externalShopId, accessToken }, ...input, logShopId: ctx.shopId }));
       return (data as { response?: unknown }).response;
     } catch (err) {
-      // a refused batch read says nothing about the connection
-      if (err instanceof ShopeeApiError && !isRefusedRequest(err)) await this.connections.recordApiFailure(ctx.shopId, err);
+      // a failed batch read says nothing about the connection: the job tries one order next
+      if (err instanceof ShopeeApiError && path !== FEE_READ_ENDPOINTS.batch && !isRefusedRequest(err)) await this.connections.recordApiFailure(ctx.shopId, err);
       throw err;
     }
   }

@@ -10,6 +10,7 @@ import { continuation, type SliceInput, type SliceOutcome, type SyncJobRunner } 
 import { mapWithConcurrency, splitTimeWindows, type TimeWindow } from "../../core/time-windows.ts";
 import { shopToday } from "../ads/sync.ts";
 import { feeLinesOf, type FeeLine, type MinimalPayout, type ReleasedOrder } from "./fee-lines.ts";
+import { ShopeeApiError } from "../errors.ts";
 import { FEE_BATCH_SIZE, isRefusedRequest, type FeeContext, type FeeReader } from "./fee-reader.ts";
 
 export const FEE_SYNC_TYPE = "order_fees_read";
@@ -25,7 +26,8 @@ const OVERLAP_S = 3600;
 const CALLS_PER_SLICE = 8;
 /** One order per call is slow: a few side by side when the batch read does not work. */
 const SINGLE_CONCURRENCY = 3;
-const SINGLE_PER_SLICE = 12;
+const SINGLE_PER_SLICE = 24;
+const MAX_BATCH_FAILS = 3;
 const MAX_PAGES = 1500;
 /** Every day at 05:00 (Vietnam). */
 const DAILY_HOUR_UTC = 22;
@@ -40,6 +42,8 @@ interface FeeCheckpoint {
   /** false once Shopee refused the batch read in this job. Absent in a job begun before the
    *  batch read worked: tried again there. */
   batchRead?: boolean;
+  /** Batch reads that ended in a timeout or a Shopee error. */
+  batchFails?: number;
 }
 
 export class OrderFeesReadRunner implements SyncJobRunner {
@@ -49,16 +53,24 @@ export class OrderFeesReadRunner implements SyncJobRunner {
     this.deps = deps;
   }
 
-  private async read(ctx: FeeContext, cp: FeeCheckpoint, orders: ReleasedOrder[]): Promise<MinimalPayout[]> {
+  /** Whatever goes wrong with a batch read, its orders are read one by one: a real login or
+   *  network problem then shows up there. Only "too many requests" stops the job at once. */
+  private async read(ctx: FeeContext, cp: FeeCheckpoint, orders: ReleasedOrder[], meta: Record<string, unknown>): Promise<MinimalPayout[]> {
     const { reader } = this.deps;
     let got: MinimalPayout[] = [];
     if (cp.batchRead !== false) {
       try {
         got = await reader.payouts(ctx, orders.map((o) => o.orderSn));
+        if (got.length * 2 < orders.length) {
+          cp.batchRead = false;
+          meta.batchError = `${got.length}/${orders.length}`;
+        }
       } catch (err) {
-        if (!isRefusedRequest(err)) throw err;
+        if (!(err instanceof ShopeeApiError) || err.category === "rate_limit") throw err;
+        cp.batchFails = (cp.batchFails ?? 0) + 1;
+        if (err.category !== "transient" || cp.batchFails >= MAX_BATCH_FAILS) cp.batchRead = false;
+        meta.batchError = err.errorCode.slice(0, 60);
       }
-      if (got.length * 2 < orders.length) cp.batchRead = false;
     }
     const have = new Set(got.map((p) => p.order_sn));
     const one = await mapWithConcurrency(orders.filter((o) => !have.has(o.orderSn)), SINGLE_CONCURRENCY, async (o) => {
@@ -108,7 +120,7 @@ export class OrderFeesReadRunner implements SyncJobRunner {
       if (cp.pending.length > 0) {
         const orders = cp.pending.slice(0, size);
         const wasBatch = cp.batchRead !== false;
-        const payouts = new Map((await this.read(ctx, cp, orders)).map((p) => [p.order_sn, p]));
+        const payouts = new Map((await this.read(ctx, cp, orders, progress.meta)).map((p) => [p.order_sn, p]));
         if (wasBatch) calls++;
         if (cp.batchRead === false) singles += orders.length;
         const rows: FeeLine[] = [];

@@ -389,7 +389,26 @@ const isRunning = (f: FeeShopStatus) => f.enabled && !!f.job && RUNNING.has(f.jo
 
 function feeStatus(f: FeeShopStatus) {
   if (!f.enabled) return <span className="text-muted-foreground">Đang tắt</span>;
-  if (isRunning(f)) return `Đang đọc: ${f.job!.orders.toLocaleString("vi-VN")} đơn. Lần đầu có thể mất vài giờ.`;
+  if (isRunning(f)) {
+    const { status, orders, error, updatedAt, nextAttemptAt, slow } = f.job!;
+    const read = `${orders.toLocaleString("vi-VN")} đơn`;
+    return (
+      <>
+        {status === "retry" ? (
+          <span className="text-warning-text">
+            Đã đọc {read}, lần gọi gần nhất bị lỗi: {error ?? "không rõ"}
+            {nextAttemptAt ? ` Tự thử lại lúc ${formatDateTime(nextAttemptAt)}.` : null}
+          </span>
+        ) : (
+          `${status === "pending" ? "Đang chờ tới lượt" : "Đang đọc"}: ${read}. Lần đầu có thể mất vài giờ.`
+        )}
+        <span className="block text-xs text-muted-foreground">
+          {updatedAt ? `Cập nhật lúc ${formatDateTime(updatedAt)}` : null}
+          {slow ? ` · Đang đọc từng đơn, chậm hơn (${slow})` : null}
+        </span>
+      </>
+    );
+  }
   if (f.job?.status === "failed") return <span className="text-danger-text">Lần đọc gần nhất bị lỗi: {f.job.error ?? "không rõ"}</span>;
   return f.syncedTo ? `Đủ đơn đã trả tiền đến ${formatDateTime(f.syncedTo)}` : "Đang chờ lượt đọc đầu tiên";
 }

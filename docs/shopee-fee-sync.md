@@ -13,7 +13,7 @@ Chỉ đọc, ba đường dẫn, mỗi đường dẫn một kiểu gọi, ki�
 | `/api/v2/payment/get_escrow_detail_batch` | phí của 20 đơn một lần | `POST` với danh sách đơn trong nội dung gửi, vẫn là lệnh đọc; bị từ chối thì đọc từng đơn |
 | `/api/v2/payment/get_escrow_detail` | phí của một đơn | `GET`, đã chạy trên production |
 
-Shopee từ chối cách đọc 20 đơn thì lượt đó tự chuyển sang đọc từng đơn. Tên khách, mã số thuế,
+Cách đọc 20 đơn bị từ chối, hoặc lỗi 3 lần, thì lượt đó tự chuyển sang đọc từng đơn; tab Kết nối phí Shopee ghi rõ lý do. Tên khách, mã số thuế,
 cách thanh toán bị bỏ ngay khi nhận, không lưu và không ghi log.
 
 ## Lịch
