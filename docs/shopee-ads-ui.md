@@ -58,7 +58,7 @@ Thứ tự trên trang:
 5. **Danh sách Dịch vụ Hiển thị Sản phẩm**: trạng thái, tìm kiếm, loại; mỗi chỉ số kèm % so kỳ trước; mở hàng để xem chi tiết.
 6. Phân tích thêm: Hôm nay theo giờ, Broad & Direct, chiến dịch nổi bật, mục tiêu tham khảo, nguồn dữ liệu.
 
-- **Tên chỉ số** (`performance.ts`, `ADS_SELLER_LABELS`): "Doanh số", "Đơn hàng", "Sản phẩm đã bán", "ROAS" là số **Broad**, giống Seller Center.
+- **Tên chỉ số** (`performance.ts`, `ADS_SELLER_LABELS`): "Doanh số", "Sản phẩm đã bán", "ROAS" là số **Broad**, giống Seller Center. `broad_order` hiện là **"Lượt chuyển đổi"**, không phải "Đơn hàng": đối chiếu ngày 24/12/2026, số này cao hơn "Đơn hàng" của Seller Center rõ rệt trong khi doanh số và sản phẩm đã bán khớp tuyệt đối. API không có số đơn. Dòng dưới biểu đồ tách tổng shop thành phần có trong danh sách chiến dịch và phần chưa có. Đối chiếu cùng ngày: phần lớn chi phí chưa có trong danh sách lại nằm TRONG tab "Dịch vụ Hiển thị Sản Phẩm" của Seller Center, nên không gọi là "quảng cáo khác". Phần lớn là "Chiến dịch Tự Động Chọn Sản phẩm (cấp độ Shop)" (Shopee gọi là GMS), phần nhỏ còn lại chưa rõ. API danh sách / hiệu quả chiến dịch sản phẩm không đọc được loại này; xem [cách đọc GMS](shopee-ads-api.md#gms).
 - **Biểu đồ Hiệu quả**: bấm ô chỉ số để bật / tắt đường, tối đa 4.
   - Màu đi theo chỉ số đang bật, bỏ một đường không làm đổi màu đường khác (`--ads-series-1..4`, đã kiểm tra cho người mù màu, sáng và tối).
   - Từ 2 đường: mỗi đường tính theo mức cao nhất của chính nó (100%), không dùng hai trục. Một đường: trục số thật.

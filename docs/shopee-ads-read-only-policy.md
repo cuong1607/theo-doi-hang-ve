@@ -19,9 +19,9 @@
 
 | Layer | Enforcement |
 |---|---|
-| Policy (single source) | `src/lib/channels/shopee/ads/read-only-policy.ts`: <br>• `ADS_ALLOWED_HTTP_METHODS = ["GET"]` <br>• `ADS_APPROVED_POST_READ_ENDPOINTS = []` <br>• `isAdsReadOnlyPath` requires `/api/v2/ads/get_*` with no write token (create/edit/update/set/pause/resume/stop/delete/bid/…), or one EXACT path of `ADS_PRODUCT_READ_ENDPOINTS` (ADS-3A.2: only `/api/v2/product/get_item_base_info`; `get_item_list`, `get_model_list` and every product write stay refused) <br>• `assertAdsReadOnlyRequest` <br>• `isAdsReadJobType` <br>• `ADS_FORBIDDEN_IDENTIFIERS` |
+| Policy (single source) | `src/lib/channels/shopee/ads/read-only-policy.ts`: <br>• `ADS_ALLOWED_HTTP_METHODS = ["GET"]` <br>• `ADS_APPROVED_POST_READ_ENDPOINTS` = the two GMS reads of §4, nothing else <br>• `isAdsReadOnlyPath` requires `/api/v2/ads/get_*` with no write token (create/edit/update/set/pause/resume/stop/delete/bid/…), or one EXACT path of `ADS_PRODUCT_READ_ENDPOINTS` (ADS-3A.2: only `/api/v2/product/get_item_base_info`; `get_item_list`, `get_model_list` and every product write stay refused) <br>• `assertAdsReadOnlyRequest` <br>• `isAdsReadJobType` <br>• `ADS_FORBIDDEN_IDENTIFIERS` |
 | Provider | `ads/provider.ts` exposes read methods only (`get…` / `list…`). A real implementation must call `assertAdsReadOnlyRequest` before every request. |
-| Endpoint allowlist | `ADS_PROBE_ENDPOINTS` in `ads/probe.ts`: 9 exact GET paths. No arbitrary path, no path built from user input, no generic raw request. |
+| Endpoint allowlist | `ADS_PROBE_ENDPOINTS` in `ads/probe.ts`: 9 exact GET paths, plus the 2 POST reads of §4 in `ADS_PROBE_POST_READS`. No arbitrary path, no path built from user input, no generic raw request. |
 | Probe / transports | `assertAdsProbeRequest` checks the policy and the allowlist. The server transport (`probe-server.ts`) and the CLI transport (`ads-discovery.ts`) call `assertAdsReadOnlyRequest` again before fetching. |
 | Discovery CLI | `probe <path>` is refused unless `isAdsReadOnlyPath` passes; with `--prod`, the path must also be allowlisted. |
 | Server actions | The only Ads action is `runAdsProbeAction`: admin only, typed `READ-ONLY`, and it calls the allowlisted probe only. |
@@ -44,11 +44,16 @@ The test fails if any of these happens:
 
 ## 4. Reviewed exceptions
 
-_None._ A Shopee read endpoint that uses POST would be listed here with:
-- evidence that it is read-only (docs and a real payload);
-- the reviewer's name and the date.
+A Shopee read endpoint that uses POST is listed here, with the evidence and the approval, before it may be added to `ADS_APPROVED_POST_READ_ENDPOINTS`.
 
-Only after that may it be added to `ADS_APPROVED_POST_READ_ENDPOINTS`.
+| Endpoint (POST) | Why it is a read | Approved |
+|---|---|---|
+| `/api/v2/ads/get_gms_campaign_performance` | Shopee's reference (read 2026-12-25): "Get GMS Campaign performance". Parameters are only a date range and an optional campaign id; the answer is a performance report. | Owner, 2026-12-25 |
+| `/api/v2/ads/get_gms_item_performance` | Same reference: performance per item, with `offset` / `limit`. No parameter can change anything. | Owner, 2026-12-25 |
+
+Limits of this approval:
+- **Admin probe only** (`/shopee/ads/probe`, kind "Chiến dịch cấp Shop"). The provider and the sync jobs do not use them until a real payload has been checked against Seller Center.
+- It is not "cho phép sửa campaign". `create_gms_*`, `edit_gms_*` and every other write stay refused, with any method.
 
 ## 5. Report requirement
 

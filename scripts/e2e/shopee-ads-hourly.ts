@@ -207,7 +207,7 @@ async function main() {
       const tip = page.locator('[data-slot="ads-intraday-tooltip"]');
       await tip.waitFor({ timeout: 10_000 });
       const text = await tip.innerText();
-      for (const label of ["Chi tiêu", "Lượt hiển thị", "Lượt nhấp", "Đơn Broad", "Đơn Direct", "Doanh số Broad", "Doanh số Direct", "ROAS Broad", "ROAS Direct", "CPC"]) expect(text.includes(label), `tooltip: ${label}`);
+      for (const label of ["Chi tiêu", "Lượt hiển thị", "Lượt nhấp", "Chuyển đổi Broad", "Chuyển đổi Direct", "Doanh số Broad", "Doanh số Direct", "ROAS Broad", "ROAS Direct", "CPC"]) expect(text.includes(label), `tooltip: ${label}`);
       await tip.screenshot({ path: path.join(SHOTS, "intraday-tooltip.png") });
     });
 
@@ -222,12 +222,12 @@ async function main() {
       return `00h: ${h0!.expense} đ / ${h0!.clicks} clicks = ${cpc.toFixed(2)} đ`;
     });
 
-    await check("views + toggles: Đơn Broad / Direct, Lượt nhấp, ROAS Broad, Doanh số Direct off by default, 'Lũy kế'", async () => {
+    await check("views + toggles: Chuyển đổi Broad / Direct, Lượt nhấp, ROAS Broad, Doanh số Direct off by default, 'Lũy kế'", async () => {
       const section = page.locator('[data-slot="ads-intraday"]');
       expect((await section.locator('[data-series="directRevenue"]').getAttribute("aria-pressed")) === "false", "Direct revenue hidden by default");
       await section.locator('[data-action="cumulative"]').click();
       expect((await section.locator('[data-action="cumulative"]').getAttribute("aria-pressed")) === "true", "cumulative on");
-      for (const label of ["Đơn Broad / Direct", "Lượt nhấp", "ROAS Broad", "Chi tiêu & Doanh số"]) {
+      for (const label of ["Chuyển đổi Broad / Direct", "Lượt nhấp", "ROAS Broad", "Chi tiêu & Doanh số"]) {
         await section.getByRole("radio", { name: label }).click();
         await sleep(150);
       }

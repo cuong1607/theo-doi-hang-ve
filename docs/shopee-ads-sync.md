@@ -111,7 +111,7 @@ ADS-3A.1 renumbered the priorities (WARM 4 → 6, metadata 5 → 7, COLD 6 → 8
   - `broad_gmv_lt_direct`
   - `order_without_gmv`
   - Negative values are refused by the mapper.
-- **Shop total vs campaigns:** shop totals stay their own fact, and "Ngoài chiến dịch sản phẩm" is informational only.
+- **Shop total vs campaigns:** shop totals stay their own fact, and "Chưa có trong danh sách chiến dịch" is informational only.
 
 ## Freshness (dashboard, DB only)
 `ads_sync_freshness(shop_ids)` returns the latest successful read that **includes today**. WARM never counts toward it.

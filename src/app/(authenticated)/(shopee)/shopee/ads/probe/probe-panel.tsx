@@ -3,7 +3,7 @@
 import { useState, useTransition } from "react";
 import { Download, Play } from "lucide-react";
 
-import { ADS_PROBE_CONFIRM_TEXT, type AdsProbeClassification, type AdsProbeReport } from "@/lib/channels/shopee/ads/probe";
+import { ADS_PROBE_CONFIRM_TEXT, type AdsGmsTotals, type AdsProbeClassification, type AdsProbeKind, type AdsProbeReport } from "@/lib/channels/shopee/ads/probe";
 import type { Tone } from "@/lib/ui/status";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -32,6 +32,15 @@ const STOP_LABEL: Record<AdsProbeReport["stoppedReason"], string> = {
   reauth_required: "Dừng: token / quyền cần kết nối lại",
 };
 
+const GMS_LABELS: Array<[keyof AdsGmsTotals, string]> = [
+  ["expense", "Chi phí (₫)"],
+  ["broad_gmv", "Doanh số (₫)"],
+  ["impression", "Số lượt xem"],
+  ["clicks", "Số lượt click"],
+  ["broad_order", "Lượt chuyển đổi"],
+  ["broad_order_amount", "Sản phẩm đã bán"],
+];
+
 function download(name: string, data: unknown) {
   const blob = new Blob([`${JSON.stringify(data, null, 2)}\n`], { type: "application/json" });
   const url = URL.createObjectURL(blob);
@@ -45,7 +54,7 @@ function download(name: string, data: unknown) {
 export function AdsProbePanel({ shops }: { shops: Array<{ id: string; name: string; status: string | null }> }) {
   const [shopId, setShopId] = useState("");
   const [confirm, setConfirm] = useState("");
-  const [kind, setKind] = useState<"baseline" | "expansion">("baseline");
+  const [kind, setKind] = useState<AdsProbeKind>("gms");
   const [report, setReport] = useState<AdsProbeReport | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
@@ -82,7 +91,8 @@ export function AdsProbePanel({ shops }: { shops: Array<{ id: string; name: stri
         </label>
         <label className="space-y-1 text-sm">
           <span className="font-medium">Loại probe</span>
-          <select value={kind} onChange={(e) => setKind(e.target.value as "baseline" | "expansion")} className="h-8 w-full rounded-lg border border-input bg-transparent px-2.5 text-sm" aria-label="Loại probe">
+          <select value={kind} onChange={(e) => setKind(e.target.value as AdsProbeKind)} className="h-8 w-full rounded-lg border border-input bg-transparent px-2.5 text-sm" aria-label="Loại probe">
+            <option value="gms">Chiến dịch cấp Shop (≤10 lần gọi)</option>
             <option value="baseline">Cơ bản (ADS-1A, ≤25 request)</option>
             <option value="expansion">Mở rộng (ADS-1A.1, ≤30 request)</option>
           </select>
@@ -124,6 +134,35 @@ export function AdsProbePanel({ shops }: { shops: Array<{ id: string; name: stri
             </div>
           )}
 
+          {report.gms && (
+            <div className="space-y-2 rounded-lg border p-3 text-sm" aria-label="Chiến dịch Tự Động Chọn Sản phẩm cấp Shop" data-slot="ads-probe-gms">
+              <p className="font-medium">Chiến dịch Tự Động Chọn Sản phẩm (cấp độ Shop), ngày {report.gms.date}</p>
+              {report.gms.yesterday ? (
+                <>
+                  <p className="text-muted-foreground">So với tab “cấp độ Shop” trên Shopee, chọn Hôm qua. Lệch vài đồng là do làm tròn.</p>
+                  <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                    {GMS_LABELS.map(([k, label]) => (
+                      <div key={k}>
+                        <dt className="text-xs text-muted-foreground">{label}</dt>
+                        <dd className="font-semibold tabular-nums">{Math.round(report.gms!.yesterday![k]).toLocaleString("vi-VN")}</dd>
+                      </div>
+                    ))}
+                    <div>
+                      <dt className="text-xs text-muted-foreground">ROAS</dt>
+                      <dd className="font-semibold tabular-nums">{report.gms.yesterday.expense > 0 ? (report.gms.yesterday.broad_gmv / report.gms.yesterday.expense).toLocaleString("vi-VN", { maximumFractionDigits: 2 }) : "—"}</dd>
+                    </div>
+                    <div>
+                      <dt className="text-xs text-muted-foreground">Sản phẩm có số liệu (2 ngày)</dt>
+                      <dd className="font-semibold tabular-nums">{report.gms.items ?? "—"}</dd>
+                    </div>
+                  </dl>
+                </>
+              ) : (
+                <p className="text-muted-foreground">Chưa đọc được. Xem cột “Lỗi provider” ở dòng get_gms_campaign_performance bên dưới.</p>
+              )}
+            </div>
+          )}
+
           <div className="overflow-x-auto rounded-lg border">
             <Table className="min-w-[900px]">
               <TableHeader>
@@ -143,7 +182,7 @@ export function AdsProbePanel({ shops }: { shops: Array<{ id: string; name: stri
                   <TableRow key={c.step}>
                     <TableCell>{c.step}</TableCell>
                     <TableCell>
-                      <div className="font-mono text-xs">GET {c.path.replace("/api/v2/ads/", "")}</div>
+                      <div className="font-mono text-xs">{c.method} {c.path.replace("/api/v2/ads/", "")}</div>
                       <div className="text-xs text-muted-foreground">{c.purpose}</div>
                     </TableCell>
                     <TableCell className="font-mono text-xs">{JSON.stringify(c.params)}</TableCell>

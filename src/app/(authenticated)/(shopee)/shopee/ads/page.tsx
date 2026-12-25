@@ -5,7 +5,7 @@ import { Unplug } from "lucide-react";
 import { hasPermission } from "@/lib/auth/permissions";
 import { requirePermission } from "@/lib/auth/session";
 import { formatAdsRange, parseAdsDemo, parseAdsFilters, parseAdsTableQuery, queryCampaigns } from "@/lib/channels/shopee/ads/filters";
-import { buildPerformance } from "@/lib/channels/shopee/ads/performance";
+import { adsScopeSplit, buildPerformance, formatSeller } from "@/lib/channels/shopee/ads/performance";
 import { AdsDataUnavailableError, FixtureAdsDashboardSource } from "@/lib/channels/shopee/ads/source";
 import { RealAdsDashboardSource } from "@/lib/channels/shopee/ads/real-source";
 import { loadAdsSyncOverview, type AdsShopSyncOverview } from "@/lib/channels/shopee/ads/schedule";
@@ -172,6 +172,7 @@ export default async function ShopeeAdsPage({ searchParams }: { searchParams: Pr
 function Dashboard({ data, table, query, real, connected, liveShops }: { data: AdsDashboardData; table: ReturnType<typeof parseAdsTableQuery>; query: Record<string, string | undefined>; real: boolean; connected: number; liveShops: number }) {
   const { current: cur, budget } = data.overview;
   const paged = queryCampaigns(data.campaigns, table);
+  const split = adsScopeSplit(cur, data.overview.outsideProductCampaigns);
 
   return (
     <>
@@ -184,6 +185,11 @@ function Dashboard({ data, table, query, real, connected, liveShops }: { data: A
           </p>
         )}
         <AdsPerformancePanel perf={buildPerformance(data)} current={cur} />
+        {split ? (
+          <p data-slot="ads-scope-split" className="mt-3 text-sm text-muted-foreground">
+            Số trên là tổng mọi quảng cáo của shop. Các chiến dịch trong danh sách bên dưới: chi phí {formatSeller("spend", split.listed.spend)}, ROAS {formatSeller("roas", split.listed.roas)}. Chưa có trong danh sách: chi phí {formatSeller("spend", split.missing.spend)}, doanh số {formatSeller("revenue", split.missing.revenue)}.
+          </p>
+        ) : null}
       </AdsSection>
 
       {/* ADS-ALERTS-1: rules on real numbers, advisory only */}
@@ -227,7 +233,7 @@ function Dashboard({ data, table, query, real, connected, liveShops }: { data: A
 
       {real ? (
         // Broad vs Direct + the shop-vs-campaigns remainder
-        <AdsSection id="ads-attribution" title="Broad & Direct" description="Cách Shopee quy doanh số cho quảng cáo. “Doanh số” và “Đơn hàng” ở trên là Broad.">
+        <AdsSection id="ads-attribution" title="Broad & Direct" description="Cách Shopee quy doanh số cho quảng cáo. “Doanh số” và “Lượt chuyển đổi” ở trên là Broad.">
           <AdsAttributionPanel current={cur} outside={data.overview.outsideProductCampaigns} />
         </AdsSection>
       ) : null}

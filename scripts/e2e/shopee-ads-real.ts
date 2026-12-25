@@ -134,11 +134,11 @@ async function main() {
       return `spend ${dbSpend}, CPC ${cpc.toFixed(2)}`;
     });
 
-    await check("'Ngoài chiến dịch sản phẩm' = shop − Σ campaigns, cautious label + explanation", async () => {
+    await check("'Chưa có trong danh sách chiến dịch' = shop − Σ campaigns, cautious label + explanation", async () => {
       const box = page.locator('[data-slot="ads-outside-campaigns"]');
       await box.waitFor();
       const text = await box.innerText();
-      expect(text.includes("Ngoài chiến dịch sản phẩm") && text.includes("chưa cung cấp đủ thông tin"), text.slice(0, 120));
+      expect(text.includes("Chưa có trong danh sách chiến dịch") && text.includes("chưa cung cấp đủ thông tin"), text.slice(0, 120));
       expect(/31\.491/.test(text) || shopIds.length > 1, `31.491 đ delta in: ${text.slice(0, 160)}`);
       expect(!/Shop Ads|Quảng cáo Shop/.test(text), "not labelled as a specific ad type");
     });
@@ -147,7 +147,7 @@ async function main() {
       const table = page.locator('[data-slot="ads-campaign-table"]');
       await table.scrollIntoViewIfNeeded();
       const headers = await table.locator("thead").innerText();
-      for (const h of ["Ngân sách hàng ngày", "Mục tiêu ROAS", "Doanh số", "Đơn hàng", "ROAS", "Chi phí mỗi click"]) expect(headers.includes(h), `header ${h}`);
+      for (const h of ["Ngân sách hàng ngày", "Mục tiêu ROAS", "Doanh số", "Lượt chuyển đổi", "ROAS", "Chi phí mỗi click"]) expect(headers.includes(h), `header ${h}`);
       const { data: sums } = await admin.rpc("ads_dashboard_campaigns", { p_shop_ids: shopIds, p_from: "2026-10-27", p_to: "2026-10-27" });
       const withSpend = (sums as Array<{ expense: number }>).filter((r) => Number(r.expense) > 0);
       expect(withSpend.length === 43 * shopIds.length, `campaigns with spend ${withSpend.length}`);

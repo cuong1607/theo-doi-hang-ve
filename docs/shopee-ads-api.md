@@ -316,3 +316,19 @@ Both hourly endpoints of section 3 are now read by the queue worker, with the sh
 - Whether the campaign hourly endpoint also refuses a non-product-ads id (`ad_type = auto`) the way the daily one does is not verified. The sync applies the same drop-and-re-read handling if it happens.
 
 See [shopee-ads-hourly.md](shopee-ads-hourly.md).
+
+<a id="gms"></a>
+## GMS: shop-level "auto product selection" campaigns (docs only, NOT called yet)
+
+Source: Shopee Open Platform reference, read 2026-12-25. Nothing here is verified with a real payload.
+
+| Endpoint | Method | Returns |
+|---|---|---|
+| `/api/v2/ads/get_gms_campaign_performance` | **POST** | ONE total for the range: `campaign_id`, `report{expense, impression, clicks, broad_gmv, broad_order, broad_order_amount, direct_order, ...}` |
+| `/api/v2/ads/get_gms_item_performance` | **POST** | the same `report` per `item_id`; `offset` / `limit` (max 100), `has_next_page`; only items with performance |
+
+- Request: `start_date`, `end_date` (`DD-MM-YYYY`), optional `campaign_id`.
+- **No single day:** `start_date = end_date` is an error (`error_same_start_end_dates`). A day has to be the difference of two ranges with the same start.
+- Range: the parameter text says 3 months, the error table says 1 month. Earliest: 6 months ago.
+- `direct_gmv` is not in the report; budget, target ROAS and status have no read endpoint.
+- Both are reads sent as POST; approved for the admin probe only, see [shopee-ads-read-only-policy.md](shopee-ads-read-only-policy.md) §4. The `create_gms_*` / `edit_gms_*` endpoints stay forbidden.

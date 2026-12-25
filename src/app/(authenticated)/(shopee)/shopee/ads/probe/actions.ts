@@ -6,7 +6,7 @@
 import { z } from "zod";
 
 import { authorizeAction } from "@/lib/auth/session";
-import { ADS_PROBE_CONFIRM_TEXT, type AdsProbeReport } from "@/lib/channels/shopee/ads/probe";
+import { ADS_PROBE_CONFIRM_TEXT, type AdsProbeKind, type AdsProbeReport } from "@/lib/channels/shopee/ads/probe";
 import { AdsProbeInputError, runAdsProbeForShop } from "@/lib/channels/shopee/ads/probe-server";
 import { ShopeeConfigError } from "@/lib/channels/shopee/config";
 import { getShopeeFlags } from "@/lib/feature-flags";
@@ -14,11 +14,11 @@ import { getShopeeFlags } from "@/lib/feature-flags";
 
 export type AdsProbeActionResult = { ok: true; report: AdsProbeReport } | { ok: false; message: string };
 
-export async function runAdsProbeAction(input: { shopId: string; confirm: string; kind?: "baseline" | "expansion" }): Promise<AdsProbeActionResult> {
+export async function runAdsProbeAction(input: { shopId: string; confirm: string; kind?: AdsProbeKind }): Promise<AdsProbeActionResult> {
   if (!getShopeeFlags().adsEnabled) return { ok: false, message: "Quảng cáo Shopee đang tắt." };
   const authz = await authorizeAction("channel:manage");
   if (!authz.ok) return { ok: false, message: authz.message };
-  const parsed = z.object({ shopId: z.string().uuid(), confirm: z.literal(ADS_PROBE_CONFIRM_TEXT), kind: z.enum(["baseline", "expansion"]).default("baseline") }).safeParse(input);
+  const parsed = z.object({ shopId: z.string().uuid(), confirm: z.literal(ADS_PROBE_CONFIRM_TEXT), kind: z.enum(["baseline", "expansion", "gms"]).default("baseline") }).safeParse(input);
   if (!parsed.success) return { ok: false, message: `Chọn shop và gõ đúng "${ADS_PROBE_CONFIRM_TEXT}" để xác nhận.` };
   console.info(JSON.stringify({ source: "shopee-ads-probe", event: "probe_requested", kind: parsed.data.kind, shopId: parsed.data.shopId, by: authz.auth.user.id }));
   try {

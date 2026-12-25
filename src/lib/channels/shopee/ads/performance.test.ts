@@ -4,8 +4,9 @@ import assert from "node:assert/strict";
 
 import { parseAdsFilters, parseAdsTableQuery, queryCampaigns } from "./filters.ts";
 import { buildFixtureDashboard } from "./fixtures.ts";
+import { ZERO_TOTALS } from "./metrics.ts";
 import { buildAdsIntraday, type AdsShopHourlyRow } from "./hourly.ts";
-import { ADS_DEFAULT_SLOTS, ADS_EXTRA_METRICS, ADS_MAIN_METRICS, buildPerformance, formatSeller, todaySnapshot, toggleChartMetric } from "./performance.ts";
+import { adsScopeSplit, ADS_DEFAULT_SLOTS, ADS_EXTRA_METRICS, ADS_MAIN_METRICS, buildPerformance, formatSeller, todaySnapshot, toggleChartMetric } from "./performance.ts";
 
 const NOW = new Date("2026-10-28T07:30:00Z"); // 14:30 VN
 const load = (q: Record<string, string>) => buildFixtureDashboard(parseAdsFilters(q, NOW), { now: NOW });
@@ -92,4 +93,13 @@ test("campaign table: previous-period metrics per row, sortable by views / click
   assert.deepEqual(byTarget.slice(0, 2).map((r) => r.roasTarget), [14, 12]);
   const byViews = queryCampaigns(rows, parseAdsTableQuery({ sort: "impressions" })).rows;
   assert.ok(byViews[0].metrics.impressions >= byViews[1].metrics.impressions);
+});
+
+test("shop total is split into listed campaigns and the rest", () => {
+  const total = { ...ZERO_TOTALS, spend: 1_100, revenue: 10_000 };
+  assert.deepEqual(adsScopeSplit(total, { ...ZERO_TOTALS, spend: 100 }), { listed: { spend: 1_000, roas: 10 }, missing: { spend: 100, revenue: 0 } });
+  assert.equal(adsScopeSplit(total, null), null);
+  assert.equal(adsScopeSplit(total, { ...ZERO_TOTALS, spend: 0 }), null, "nothing outside");
+  assert.equal(adsScopeSplit(total, { ...ZERO_TOTALS, spend: -50 }), null, "campaigns read later than the shop total");
+  assert.equal(adsScopeSplit(total, { ...ZERO_TOTALS, spend: 50, revenue: -10 }), null);
 });

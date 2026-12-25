@@ -7,7 +7,8 @@
 // file never touches the network, the DB or a token.
 //
 // Guarantees (fail closed, covered by probe.test.ts):
-//   * GET only, and only the exact allowlisted Ads paths below — no create /
+//   * GET only (plus the two reviewed GMS reads Shopee serves as POST), and
+//     only the exact allowlisted Ads paths below — no create /
 //     edit / status / bid / budget / delete endpoint is reachable, and no
 //     caller-supplied path is accepted.
 //   * production needs an explicit confirmation flag.
@@ -22,13 +23,17 @@
 // CANDIDATES: a provider parameter error is recorded as evidence, never
 // "fixed" by trying random combinations.
 // ============================================================
-import { ADS_READ_ENDPOINTS, isAdsReadOnlyRequest } from "./read-only-policy.ts";
+import { ADS_POST_READ_ENDPOINTS, ADS_READ_ENDPOINTS, isAdsReadOnlyRequest } from "./read-only-policy.ts";
 import { createAdsFixtureSanitizer, type AdsFixtureSanitizer } from "./sanitize.ts";
 
 /** The single allowlist lives in read-only-policy.ts (shared with the provider). */
 export const ADS_PROBE_ENDPOINTS = ADS_READ_ENDPOINTS;
 
-export type AdsProbeEndpoint = keyof typeof ADS_PROBE_ENDPOINTS;
+/** Reviewed reads that Shopee only serves as POST (read-only-policy.ts). */
+export const ADS_PROBE_POST_READS = ADS_POST_READ_ENDPOINTS;
+
+export type AdsProbeEndpoint = keyof typeof ADS_PROBE_ENDPOINTS | keyof typeof ADS_PROBE_POST_READS;
+export type AdsProbeMethod = "GET" | "POST";
 
 /** Hard ceiling of provider requests per probe run (callers may only lower it). */
 export const ADS_PROBE_MAX_REQUESTS = 25;
@@ -41,6 +46,8 @@ export const ADS_PROBE_MAX_CAMPAIGNS = 5;
 const MAX_ARRAY_ITEMS = 100;
 
 const ALLOWED_PATHS = new Set<string>(Object.values(ADS_PROBE_ENDPOINTS));
+const POST_READ_PATHS = new Set<string>(Object.values(ADS_PROBE_POST_READS));
+const PROBE_PATHS: Record<AdsProbeEndpoint, string> = { ...ADS_PROBE_ENDPOINTS, ...ADS_PROBE_POST_READS };
 
 export class AdsProbeGuardError extends Error {
   constructor(message: string) {
@@ -49,8 +56,9 @@ export class AdsProbeGuardError extends Error {
   }
 }
 
-/** Fail-closed request guard: the read-only policy (GET, read path) + exact allowlisted Ads path. */
+/** Fail-closed request guard: the read-only policy (GET, read path) + exact allowlisted Ads path; POST only for the reviewed reads. */
 export function assertAdsProbeRequest(method: string, path: string): void {
+  if (method === "POST" && POST_READ_PATHS.has(path) && isAdsReadOnlyRequest(method, path)) return;
   if (method !== "GET" || !isAdsReadOnlyRequest(method, path)) throw new AdsProbeGuardError(`Probe Ads chỉ cho phép GET đọc (nhận ${method} ${path}).`);
   if (!ALLOWED_PATHS.has(path)) throw new AdsProbeGuardError(`Đường dẫn không nằm trong allowlist probe Ads: ${path}`);
 }
@@ -73,8 +81,9 @@ export type AdsProbeClassification =
 
 export interface AdsProbeTransportRequest {
   endpoint: AdsProbeEndpoint;
-  method: "GET";
+  method: AdsProbeMethod;
   path: string;
+  /** Query of a GET, JSON body of a POST read. */
   params: Record<string, string | number>;
 }
 
@@ -93,7 +102,7 @@ export interface AdsProbeCall {
   step: number;
   endpoint: AdsProbeEndpoint;
   purpose: string;
-  method: "GET";
+  method: AdsProbeMethod;
   path: string;
   /** Sanitized (campaign ids masked like in the bodies). */
   params: Record<string, string | number>;
@@ -117,10 +126,10 @@ export interface AdsProbeCall {
   identicalTo?: number;
 }
 
-export type AdsProbeKind = "baseline" | "expansion";
+export type AdsProbeKind = "baseline" | "expansion" | "gms";
 
 export interface AdsProbeReport {
-  /** baseline = ADS-1A light pass; expansion = ADS-1A.1 (pagination, reconciliation, restatement, ranges). */
+  /** baseline = ADS-1A light pass; expansion = ADS-1A.1 (pagination, reconciliation, restatement, ranges); gms = shop-level auto campaign. */
   kind: AdsProbeKind;
   environment: AdsProbeEnvironment;
   mode: "READ_ONLY";
@@ -128,9 +137,11 @@ export interface AdsProbeReport {
   startedAt: string;
   finishedAt: string;
   timeZone: string;
-  dates: { today: string; yesterday: string; threeDaysAgo: string; sevenDaysAgo: string; thirtyDaysAgo: string };
+  dates: { today: string; yesterday: string; twoDaysAgo: string; threeDaysAgo: string; sevenDaysAgo: string; thirtyDaysAgo: string };
   /** Expansion only: aggregates computed from the RAW answers (metrics / enums — nothing identifying). */
   summary?: AdsProbeExpansionSummary;
+  /** GMS run only. */
+  gms?: AdsProbeGmsSummary;
   requestBudget: number;
   requestsUsed: number;
   stoppedReason: "completed" | "budget" | "circuit_breaker" | "reauth_required";
@@ -262,6 +273,11 @@ export function runAdsProbeExpansion(options: RunAdsProbeOptions): Promise<AdsPr
   return runProbeSession(options, "expansion", ADS_PROBE_EXPANSION_MAX_REQUESTS, expansionScript);
 }
 
+/** GMS: can the shop-level "auto product selection" campaign be read, and does one day match Seller Center? */
+export function runAdsProbeGms(options: RunAdsProbeOptions): Promise<AdsProbeReport> {
+  return runProbeSession(options, "gms", ADS_PROBE_GMS_MAX_REQUESTS, gmsScript);
+}
+
 async function runProbeSession(options: RunAdsProbeOptions, kind: AdsProbeKind, ceiling: number, script: ProbeScript): Promise<AdsProbeReport> {
   if (options.environment === "production" && options.confirmProduction !== true) {
     throw new AdsProbeGuardError("Probe production cần xác nhận rõ ràng (confirmProduction).");
@@ -276,6 +292,7 @@ async function runProbeSession(options: RunAdsProbeOptions, kind: AdsProbeKind, 
   const dates = {
     today: adsProbeDate(now, timeZone),
     yesterday: adsProbeDate(new Date(now.getTime() - day), timeZone),
+    twoDaysAgo: adsProbeDate(new Date(now.getTime() - 2 * day), timeZone),
     threeDaysAgo: adsProbeDate(new Date(now.getTime() - 3 * day), timeZone),
     sevenDaysAgo: adsProbeDate(new Date(now.getTime() - 7 * day), timeZone),
     thirtyDaysAgo: adsProbeDate(new Date(now.getTime() - 30 * day), timeZone),
@@ -309,11 +326,12 @@ async function runProbeSession(options: RunAdsProbeOptions, kind: AdsProbeKind, 
       report.stoppedReason = "budget";
       throw new Stop();
     }
-    const path = ADS_PROBE_ENDPOINTS[endpoint];
-    assertAdsProbeRequest("GET", path);
+    const path = PROBE_PATHS[endpoint];
+    const method: AdsProbeMethod = POST_READ_PATHS.has(path) ? "POST" : "GET";
+    assertAdsProbeRequest(method, path);
     if (report.requestsUsed > 0) await sleep(gapMs);
     report.requestsUsed++;
-    const res = await options.transport({ endpoint, method: "GET", path, params });
+    const res = await options.transport({ endpoint, method, path, params });
 
     let json: { error?: unknown; message?: unknown; request_id?: unknown; response?: unknown } | null = null;
     if (!res.transportError) {
@@ -339,7 +357,7 @@ async function runProbeSession(options: RunAdsProbeOptions, kind: AdsProbeKind, 
       step: report.calls.length + 1,
       endpoint,
       purpose,
-      method: "GET",
+      method,
       path,
       params: sanitizer.sanitizeParams(params),
       httpStatus: res.httpStatus,
@@ -420,6 +438,71 @@ const baselineScript: ProbeScript = async (call, dates, _report, options) => {
     }
     // 7. product-related
     await call("recommended_item_list", "Recommended items (product relation)");
+  }
+};
+
+// ------------------------------------------------------------------ GMS (shop-level auto campaign)
+
+export const ADS_PROBE_GMS_MAX_REQUESTS = 10;
+const GMS_KEYS = ["expense", "broad_gmv", "impression", "clicks", "broad_order", "broad_order_amount"] as const;
+export type AdsGmsTotals = Record<(typeof GMS_KEYS)[number], number>;
+
+export interface AdsProbeGmsSummary {
+  /** DD-MM-YYYY */
+  date: string;
+  /** One day of the GMS campaign = (3 days) − (first 2 of them): Shopee refuses a single day. */
+  yesterday: AdsGmsTotals | null;
+  /** Yesterday's "all CPC ads" total of the shop. */
+  shopYesterday: { expense: number; broad_gmv: number } | null;
+  /** Σ items − campaign over the same two days; null when the item list has more pages. */
+  itemsMinusCampaign: { expense: number; broad_gmv: number } | null;
+  items: number | null;
+}
+
+/** The six additive figures of a GMS report; null when any is missing (never guessed as 0). */
+export function gmsTotals(data: unknown): AdsGmsTotals | null {
+  const report = (data as { report?: Record<string, unknown> } | null)?.report;
+  if (!report || typeof report !== "object") return null;
+  const out = {} as AdsGmsTotals;
+  for (const k of GMS_KEYS) {
+    const v = typeof report[k] === "string" ? Number(report[k]) : report[k];
+    if (typeof v !== "number" || !Number.isFinite(v)) return null;
+    out[k] = v;
+  }
+  return out;
+}
+
+const gmsMinus = (a: AdsGmsTotals, b: AdsGmsTotals) => Object.fromEntries(GMS_KEYS.map((k) => [k, a[k] - b[k]])) as AdsGmsTotals;
+
+const gmsScript: ProbeScript = async (call, dates, report) => {
+  const gms = (report.gms = { date: dates.yesterday, yesterday: null, shopYesterday: null, itemsMinusCampaign: null, items: null } as AdsProbeGmsSummary);
+  const range = (start_date: string, end_date: string) => ({ start_date, end_date });
+  const list = await call("campaign_id_list", "Auto campaigns of the shop", { ad_type: "auto", offset: 0, limit: 50 });
+  const ids = list.call.classification === "AVAILABLE" ? findCampaignIds(list.data) : [];
+  if (ids.length) await call("campaign_setting_info", "Are status / budget / target ROAS readable for them?", { info_type_list: "1,2,3,4", campaign_id_list: ids.join(",") });
+  const shop = await call("shop_daily_performance", "Shop total, yesterday", range(dates.yesterday, dates.yesterday));
+  const day = Array.isArray(shop.data) ? (shop.data[0] as Record<string, unknown> | undefined) : undefined;
+  if (typeof day?.expense === "number" && typeof day.broad_gmv === "number") gms.shopYesterday = { expense: day.expense, broad_gmv: day.broad_gmv };
+
+  const three = await call("gms_campaign_performance", "GMS campaign, last 3 completed days", range(dates.threeDaysAgo, dates.yesterday));
+  if (three.call.classification !== "AVAILABLE") return; // not eligible / no campaign / refused: the other ranges would say the same
+  const firstTwo = await call("gms_campaign_performance", "GMS campaign, the first 2 of them (yesterday = difference)", range(dates.threeDaysAgo, dates.twoDaysAgo));
+  const a = gmsTotals(three.data);
+  const b = gmsTotals(firstTwo.data);
+  if (a && b) gms.yesterday = gmsMinus(a, b);
+  const lastTwo = await call("gms_campaign_performance", "GMS campaign, last 2 completed days", range(dates.twoDaysAgo, dates.yesterday));
+  await call("gms_campaign_performance", "Yesterday + today (is today partial?)", range(dates.yesterday, dates.today));
+  await call("gms_campaign_performance", "One single day (documented as refused)", range(dates.yesterday, dates.yesterday));
+
+  const items = await call("gms_item_performance", "Products of the GMS campaign, last 2 completed days", { ...range(dates.twoDaysAgo, dates.yesterday), offset: 0, limit: 100 });
+  const body = items.data as { result_list?: unknown[]; has_next_page?: boolean; total?: number } | null;
+  if (!Array.isArray(body?.result_list)) return;
+  gms.items = typeof body.total === "number" ? body.total : body.result_list.length;
+  const c = gmsTotals(lastTwo.data);
+  const rows = body.result_list.map(gmsTotals);
+  if (c && body.has_next_page === false && rows.every((r) => r !== null)) {
+    const sum = (k: "expense" | "broad_gmv") => rows.reduce((s, r) => s + r![k], 0) - c[k];
+    gms.itemsMinusCampaign = { expense: sum("expense"), broad_gmv: sum("broad_gmv") };
   }
 };
 

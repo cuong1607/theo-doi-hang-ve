@@ -37,8 +37,8 @@ export const ADS_METRIC_DEFS: Record<AdsMetricKey, AdsMetricDef> = {
   directRevenue: { key: "directRevenue", label: "Doanh số Direct", short: "Doanh số Direct", format: "vnd", direction: "up", definition: "Doanh số Shopee quy trực tiếp cho quảng cáo (Direct). Luôn ≤ Broad." },
   roas: { key: "roas", label: "ROAS Broad", short: "ROAS", format: "roas", direction: "up", definition: "Doanh số Broad / Chi tiêu Ads" },
   directRoas: { key: "directRoas", label: "ROAS Direct", short: "ROAS Direct", format: "roas", direction: "up", definition: "Doanh số Direct / Chi tiêu Ads" },
-  orders: { key: "orders", label: "Đơn Broad", short: "Đơn Broad", format: "int", direction: "up", definition: "Số đơn Shopee quy cho quảng cáo theo cách tính Broad. Không phải tổng đơn của shop." },
-  directOrders: { key: "directOrders", label: "Đơn Direct", short: "Đơn Direct", format: "int", direction: "up", definition: "Số đơn Shopee quy trực tiếp cho quảng cáo (Direct)." },
+  orders: { key: "orders", label: "Chuyển đổi Broad", short: "Chuyển đổi Broad", format: "int", direction: "up", definition: "Số lượt chuyển đổi Shopee quy cho quảng cáo (Broad). Thường cao hơn “Đơn hàng” trên Shopee, vì một đơn có thể tính nhiều lượt. Shopee không gửi số đơn qua kết nối này." },
+  directOrders: { key: "directOrders", label: "Chuyển đổi Direct", short: "Chuyển đổi Direct", format: "int", direction: "up", definition: "Số lượt chuyển đổi Shopee quy trực tiếp cho quảng cáo (Direct)." },
   clicks: { key: "clicks", label: "Lượt nhấp", short: "Lượt nhấp", format: "int", direction: "up", definition: "Số lần nhấp vào quảng cáo" },
   itemsSold: { key: "itemsSold", label: "Sản phẩm đã bán", short: "SP đã bán", format: "int", direction: "up", definition: "Số sản phẩm trong các đơn Shopee quy cho quảng cáo theo cách tính Broad." },
   impressions: { key: "impressions", label: "Lượt hiển thị", short: "Hiển thị", format: "int", direction: "up", definition: "Số lần quảng cáo được hiển thị" },
@@ -46,8 +46,8 @@ export const ADS_METRIC_DEFS: Record<AdsMetricKey, AdsMetricDef> = {
   cpc: { key: "cpc", label: "CPC", short: "CPC", format: "vnd", direction: "down", definition: "Chi phí mỗi lượt nhấp = Chi tiêu Ads / Lượt nhấp" },
   acos: { key: "acos", label: "ACOS Broad", short: "ACOS", format: "pct1", direction: "down", definition: "Chi tiêu Ads / Doanh số Broad" },
   directAcos: { key: "directAcos", label: "ACOS Direct", short: "ACOS Direct", format: "pct1", direction: "down", definition: "Chi tiêu Ads / Doanh số Direct" },
-  conversionRate: { key: "conversionRate", label: "CVR Broad", short: "CVR", format: "pct2", direction: "up", definition: "Đơn Broad / Lượt nhấp" },
-  directConversionRate: { key: "directConversionRate", label: "CVR Direct", short: "CVR Direct", format: "pct2", direction: "up", definition: "Đơn Direct / Lượt nhấp" },
+  conversionRate: { key: "conversionRate", label: "CVR Broad", short: "CVR", format: "pct2", direction: "up", definition: "Chuyển đổi Broad / Lượt nhấp" },
+  directConversionRate: { key: "directConversionRate", label: "CVR Direct", short: "CVR Direct", format: "pct2", direction: "up", definition: "Chuyển đổi Direct / Lượt nhấp" },
 };
 
 /**
@@ -102,7 +102,7 @@ export function addTotals(a: AdsTotals, b: AdsTotals): AdsTotals {
   };
 }
 
-/** a − b on additive totals (used for "Ngoài chiến dịch sản phẩm" = shop − Σ campaigns). */
+/** a − b on additive totals (used for "Chưa có trong danh sách chiến dịch" = shop − Σ campaigns). */
 export function subtractTotals(a: AdsTotals, b: AdsTotals): AdsTotals {
   return {
     spend: a.spend - b.spend,

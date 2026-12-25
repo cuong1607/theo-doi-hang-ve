@@ -18,7 +18,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 
 import { getShopee } from "../server.ts";
 import { ShopeeApiError } from "../errors.ts";
-import { runAdsProbe, runAdsProbeExpansion, type AdsProbeKind, type AdsProbeReport, type AdsProbeTransport } from "./probe.ts";
+import { runAdsProbe, runAdsProbeExpansion, runAdsProbeGms, type AdsProbeKind, type AdsProbeReport, type AdsProbeTransport } from "./probe.ts";
 import { assertAdsReadOnlyRequest } from "./read-only-policy.ts";
 
 const REQUEST_TIMEOUT_MS = 15_000;
@@ -89,10 +89,11 @@ export async function runAdsProbeForShop(shopId: string, kind: AdsProbeKind = "b
       };
     }
     secrets.push(accessToken);
-    const url = client.signedUrl(req.path, req.params, { externalShopId: shop.externalShopId, accessToken });
+    const url = client.signedUrl(req.path, req.method === "GET" ? req.params : {}, { externalShopId: shop.externalShopId, accessToken });
     const started = Date.now();
     try {
-      const res = await fetch(url, { method: "GET", cache: "no-store", signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+      const body = req.method === "GET" ? {} : { headers: { "Content-Type": "application/json" }, body: JSON.stringify(req.params) };
+      const res = await fetch(url, { method: req.method, ...body, cache: "no-store", signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
       const raw = await res.text();
       const text = secrets.reduce((acc, secret) => (secret ? acc.split(secret).join("[redacted]") : acc), raw);
       return { httpStatus: res.status, latencyMs: Date.now() - started, text };
@@ -105,7 +106,7 @@ export async function runAdsProbeForShop(shopId: string, kind: AdsProbeKind = "b
   running.add(shopId);
   try {
     console.info(JSON.stringify({ source: "shopee-ads-probe", event: "probe_started", kind, environment, mode: "READ_ONLY", shopId }));
-    const report = await (kind === "expansion" ? runAdsProbeExpansion : runAdsProbe)({
+    const report = await { baseline: runAdsProbe, expansion: runAdsProbeExpansion, gms: runAdsProbeGms }[kind]({
       environment,
       confirmProduction: true, // the server action requires the admin's explicit confirmation before calling this
       shopLabel: shop.shopName,

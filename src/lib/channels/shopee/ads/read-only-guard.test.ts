@@ -89,8 +89,24 @@ test("allowlist contains only read endpoints (no mutation endpoint can be allowl
   }
 });
 
-test("POST read exceptions: none approved (adding one needs a documented review)", () => {
-  assert.deepEqual([...ADS_APPROVED_POST_READ_ENDPOINTS], [], "a POST read endpoint must be reviewed in docs/shopee-ads-read-only-policy.md first");
+test("POST read exceptions: exactly the two GMS performance reads approved on 2026-12-25", () => {
+  const approved = ["/api/v2/ads/get_gms_campaign_performance", "/api/v2/ads/get_gms_item_performance"];
+  assert.deepEqual([...ADS_APPROVED_POST_READ_ENDPOINTS], approved, "another POST read must be reviewed in docs/shopee-ads-read-only-policy.md first");
+  const review = read("docs/shopee-ads-read-only-policy.md");
+  for (const p of approved) {
+    assert.ok(review.includes(p), `${p}: no review entry`);
+    assert.ok(isAdsReadOnlyRequest("POST", p) && isAdsReadOnlyPath(p), p);
+    assert.doesNotThrow(() => assertAdsProbeRequest("POST", p));
+    for (const m of ["PUT", "PATCH", "DELETE", "post"]) assert.equal(isAdsReadOnlyRequest(m, p), false, `${m} ${p}`);
+    for (const near of [`${p}/`, `${p}?x=1`, p.toUpperCase(), `/${p}`]) assert.equal(isAdsReadOnlyRequest("POST", near), false, near);
+  }
+  // POST opens nothing else: no write endpoint, no other read
+  for (const p of [...KNOWN_MUTATIONS, "/api/v2/ads/edit_gms_product_campaign", "/api/v2/ads/list_gms_user_deleted_item", "/api/v2/ads/check_create_gms_product_campaign_eligibility", "/api/v2/ads/get_gms_other"]) {
+    assert.throws(() => assertAdsReadOnlyRequest("POST", p), AdsWriteForbiddenError, p);
+    assert.throws(() => assertAdsProbeRequest("POST", p), p);
+  }
+  // only the admin probe may use them: no sync job, no provider method
+  for (const f of ["provider.ts", "sync.ts"]) assert.doesNotMatch(read(`src/lib/channels/shopee/ads/${f}`), /gms/i, f);
 });
 
 test("provider exposes READ methods only (get… / list…) — every implementation", () => {

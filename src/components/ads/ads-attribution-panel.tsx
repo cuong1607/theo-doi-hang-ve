@@ -1,4 +1,4 @@
-// SHOPEE-ADS-1B: Broad vs Direct + "Ngoài chiến dịch sản phẩm" (real data).
+// SHOPEE-ADS-1B: Broad vs Direct + "Chưa có trong danh sách chiến dịch" (real data).
 // Server-safe (no client hooks). Broad / Direct are Shopee's own attributed
 // metrics — never shown as the shop's revenue or order count. The outside
 // delta is shop total − Σ product campaigns; its source is not identified by
@@ -8,7 +8,7 @@ import { CircleHelp, Layers } from "lucide-react";
 import { formatInt, formatMetric } from "@/lib/channels/shopee/ads/metrics";
 import type { AdsMetricValues } from "@/lib/channels/shopee/ads/view-models";
 
-export const OUTSIDE_LABEL = "Ngoài chiến dịch sản phẩm";
+export const OUTSIDE_LABEL = "Chưa có trong danh sách chiến dịch";
 export const OUTSIDE_TOOLTIP =
   "Phần chênh lệch giữa tổng quảng cáo CPC cấp shop và tổng các chiến dịch sản phẩm. Shopee chưa cung cấp đủ thông tin để xác định chính xác nguồn.";
 
@@ -38,7 +38,7 @@ export function AdsAttributionPanel({ current, outside }: { current: AdsMetricVa
         </thead>
         <tbody>
           <Row label="Doanh số" broad={formatMetric("revenue", current.revenue)} direct={formatMetric("directRevenue", current.directRevenue)} />
-          <Row label="Đơn" broad={formatInt(current.orders)} direct={formatInt(current.directOrders)} />
+          <Row label="Lượt chuyển đổi" broad={formatInt(current.orders)} direct={formatInt(current.directOrders)} />
           <Row label="ROAS" broad={formatMetric("roas", current.roas)} direct={formatMetric("directRoas", current.directRoas)} />
           <Row label="ACOS" broad={formatMetric("acos", current.acos)} direct={formatMetric("directAcos", current.directAcos)} />
           <Row label="CVR" broad={formatMetric("conversionRate", current.conversionRate)} direct={formatMetric("directConversionRate", current.directConversionRate)} />

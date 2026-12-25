@@ -79,7 +79,7 @@ Grain: **shop × report_date**, an independent fact. Unique key: `(shop_id, repo
 ## ADS-2.1 additions (migration `00066_shopee_ads_backfill_markers.sql`)
 - **`shopee_ads_shop_settings.shop_backfill_completed_at` / `campaign_backfill_completed_at`:** set when a BACKFILL job of that type finishes. The scheduler and the manual refresh re-run the 30-day backfill until the marker is set. A later HOT success no longer counts as a backfill: that bug left congtrangbedding without campaign data for 6–25/10. The migration seeds the markers from successful backfill jobs, or from stored data covering ≥ 28 days.
 - **`shopee_ads_campaigns.performance_unsupported_at`:** Shopee rejects a whole performance batch when one id is not a product-ads campaign. Seen 2026-10-29 on campaign 20932764, the only `ad_type = auto` campaign of 1135. The runner drops such ids, re-reads the batch and records them here; later jobs never send them again.
-- **Dashboard RPCs are read in ordered pages of 1000.** PostgREST caps every response at 1000 rows, RPCs included. With five shops (~1,900 campaigns) the campaign table was silently truncated, and "Ngoài chiến dịch sản phẩm" was inflated.
+- **Dashboard RPCs are read in ordered pages of 1000.** PostgREST caps every response at 1000 rows, RPCs included. With five shops (~1,900 campaigns) the campaign table was silently truncated, and "Chưa có trong danh sách chiến dịch" was inflated.
 
 ## ADS-3A.1 additions (migration `00067_shopee_ads_hourly.sql`, local only until reviewed)
 Details: [shopee-ads-hourly.md](shopee-ads-hourly.md).
@@ -126,6 +126,6 @@ Both RPCs exist because PostgREST caps responses at 1000 rows. EXECUTE is grante
 | ROAS Broad / Direct | broad_gmv / expense, direct_gmv / expense |
 | ACOS Broad / Direct | expense / broad_gmv, expense / direct_gmv |
 | CVR Broad / Direct | broad_order / clicks, direct_order / clicks |
-| Ngoài chiến dịch sản phẩm | shop primitives − Σ campaign primitives (same range) |
+| Chưa có trong danh sách chiến dịch | shop primitives − Σ campaign primitives (same range) |
 
 A ratio with a denominator of 0 is null and shown as "—". Row-level ratios are never averaged. All-shop views sum the shop primitives first and derive afterwards.

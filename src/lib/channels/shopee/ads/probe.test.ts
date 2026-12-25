@@ -17,6 +17,9 @@ import {
   classifyAdsProbeResponse,
   runAdsProbe,
   runAdsProbeExpansion,
+  runAdsProbeGms,
+  gmsTotals,
+  ADS_PROBE_GMS_MAX_REQUESTS,
   ADS_PROBE_EXPANSION_MAX_REQUESTS,
   type AdsProbeTransport,
   type AdsProbeTransportRequest,
@@ -118,7 +121,7 @@ test("happy path: order, chaining real ids, only GET + allowlisted, stability + 
   assert.equal(settingCall.params.campaign_id_list, `${report.calls[2].body && (report.calls[2].body as { response: { campaign_list: Array<{ campaign_id: number }> } }).response.campaign_list[0].campaign_id},${(report.calls[2].body as { response: { campaign_list: Array<{ campaign_id: number }> } }).response.campaign_list[1].campaign_id}`);
   assert.doesNotMatch(JSON.stringify(report), /"111"|\b111\b|Ga chống thấm|Nệm topper/);
   // dates: yesterday / 3 days ago / today in Vietnam
-  assert.deepEqual(report.dates, { today: "28-10-2026", yesterday: "27-10-2026", threeDaysAgo: "25-10-2026", sevenDaysAgo: "21-10-2026", thirtyDaysAgo: "28-09-2026" });
+  assert.deepEqual(report.dates, { today: "28-10-2026", yesterday: "27-10-2026", twoDaysAgo: "26-10-2026", threeDaysAgo: "25-10-2026", sevenDaysAgo: "21-10-2026", thirtyDaysAgo: "28-09-2026" });
   assert.equal(report.kind, "baseline");
   assert.deepEqual(seen[4].params, { start_date: "27-10-2026", end_date: "27-10-2026" });
   // same completed day twice → stability evidence (request_id ignored)
@@ -408,4 +411,35 @@ test("expansion: request budget and production confirmation are enforced", async
   const big = await runAdsProbeExpansion({ environment: "sandbox", shopLabel: "s", transport: b.transport, sleep: noSleep, maxRequests: 999 });
   assert.equal(big.requestBudget, ADS_PROBE_EXPANSION_MAX_REQUESTS);
   await assert.rejects(runAdsProbeExpansion({ environment: "production", shopLabel: "s", transport: b.transport, sleep: noSleep }), AdsProbeGuardError);
+});
+
+// ------------------------------------------------------------------ GMS
+
+const gmsReport = (days: number) => ({ expense: 100 * days, broad_gmv: 1_000 * days, impression: 50 * days, clicks: 5 * days, broad_order: 2 * days, broad_order_amount: 3 * days });
+const gmsDays: Record<string, number> = { "25-10-2026|27-10-2026": 3, "25-10-2026|26-10-2026": 2, "26-10-2026|27-10-2026": 2, "27-10-2026|28-10-2026": 2 };
+const gmsError = (error: string) => ({ httpStatus: 200, latencyMs: 5, text: JSON.stringify({ request_id: "x", error, message: "no", response: null }) });
+
+test("gms: yesterday = 3 days − first 2; POST only for the two reviewed reads; within budget", async () => {
+  const { seen, transport } = stub((r) => {
+    const days = gmsDays[`${r.params.start_date}|${r.params.end_date}`];
+    if (r.endpoint === "gms_campaign_performance") return days ? okJson({ campaign_id: 222, report: gmsReport(days) }) : gmsError("ads.performance.error_same_start_end_dates");
+    if (r.endpoint === "gms_item_performance") return okJson({ campaign_id: 222, total: 2, has_next_page: false, result_list: [{ item_id: 1, report: gmsReport(1) }, { item_id: 2, report: gmsReport(1) }] });
+    return okJson(r.endpoint === "campaign_id_list" ? { has_next_page: false, campaign_list: [{ ad_type: "auto", campaign_id: 222 }] } : HAPPY[r.endpoint]);
+  });
+  const report = await runAdsProbeGms({ environment: "production", confirmProduction: true, shopLabel: "Pilot", transport, now: NOW, sleep: noSleep });
+  assert.equal(report.stoppedReason, "completed");
+  assert.ok(report.requestsUsed <= ADS_PROBE_GMS_MAX_REQUESTS, String(report.requestsUsed));
+  assert.deepEqual(report.gms, { date: "27-10-2026", yesterday: gmsReport(1), shopYesterday: { expense: 1234.5, broad_gmv: 9000 }, itemsMinusCampaign: { expense: 0, broad_gmv: 0 }, items: 2 });
+  for (const r of seen) assert.equal(r.method, r.endpoint.startsWith("gms_") ? "POST" : "GET", r.endpoint);
+  assert.ok(!JSON.stringify(report.calls).includes("222"), "campaign id is masked");
+});
+
+test("gms: a refusal stops the GMS calls and shows no number; missing figures are never 0", async () => {
+  const { seen, transport } = stub((r) => (r.endpoint.startsWith("gms_") ? gmsError("ads_error_not_whitelisted_for_product_gms") : okJson(HAPPY[r.endpoint])));
+  const report = await runAdsProbeGms({ environment: "production", confirmProduction: true, shopLabel: "Pilot", transport, now: NOW, sleep: noSleep });
+  assert.equal(seen.filter((r) => r.endpoint.startsWith("gms_")).length, 1);
+  assert.equal(report.gms?.yesterday, null);
+  assert.equal(report.calls.at(-1)?.classification, "SHOP_NOT_ELIGIBLE");
+  assert.equal(gmsTotals({ report: { ...gmsReport(1), expense: undefined } }), null);
+  await assert.rejects(runAdsProbeGms({ environment: "production", shopLabel: "s", transport, sleep: noSleep }), AdsProbeGuardError);
 });

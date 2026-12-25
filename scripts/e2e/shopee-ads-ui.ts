@@ -120,7 +120,7 @@ async function main() {
       await card("Doanh số").click();
       const after = await lines();
       expect(after.length === 2 && after.includes(before.find((l) => l.startsWith("spend="))!), after.join(" "));
-      for (const l of ["Doanh số", "Đơn hàng", "Số lượt xem"]) await card(l).click();
+      for (const l of ["Doanh số", "Lượt chuyển đổi", "Số lượt xem"]) await card(l).click();
       expect((await lines()).length === 4, `max 4 lines: ${(await lines()).join(" ")}`);
       await page.getByRole("button", { name: "Thêm chỉ số" }).click();
       expect((await page.locator('[data-slot="ads-metric-card"]').count()) === 12, "12 cards");

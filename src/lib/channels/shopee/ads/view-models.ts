@@ -66,7 +66,7 @@ export interface AdsOverviewMetrics {
   budget: number;
   /**
    * Real data only: shop-level total minus Σ product campaigns for the same
-   * range ("Ngoài chiến dịch sản phẩm" — source not identified by Shopee).
+   * range ("Chưa có trong danh sách chiến dịch" — source not identified by Shopee).
    */
   outsideProductCampaigns?: AdsMetricValues | null;
 }

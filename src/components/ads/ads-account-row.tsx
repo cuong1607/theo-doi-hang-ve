@@ -53,7 +53,7 @@ export function AdsAccountRow({ data, pathname, query, connected, liveShops }: {
             ))}
           </dl>
         ) : (
-          <p className="text-sm text-muted-foreground">Chưa có số liệu theo giờ của hôm nay. Bấm “Xem hôm nay” để xem tổng trong ngày.</p>
+          <p className="text-sm text-muted-foreground">{data.intraday?.status === "disabled" ? "Shop này chưa bật cập nhật theo giờ." : "Chưa có số liệu theo giờ của hôm nay."} Bấm “Xem hôm nay” để xem tổng trong ngày.</p>
         )}
       </Card>
 

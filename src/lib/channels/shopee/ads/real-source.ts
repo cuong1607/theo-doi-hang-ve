@@ -8,7 +8,7 @@
 //     "all CPC ads" total is larger than the product campaigns' sum).
 //   * The CAMPAIGN TABLE comes from shopee_ads_campaigns +
 //     shopee_ads_campaign_daily_performance.
-//   * "Ngoài chiến dịch sản phẩm" = shop total − Σ campaigns (same range),
+//   * "Chưa có trong danh sách chiến dịch" = shop total − Σ campaigns (same range),
 //     shown as such, never labelled as a specific ad type.
 //   * Ratios are derived from SUMMED primitives (deriveMetrics); CPC = spend /
 //     clicks. Missing data stays missing (—), nothing is filled from fixtures.
@@ -178,7 +178,7 @@ export class RealAdsDashboardSource implements AdsDashboardSource {
    * PostgREST returns at most 1000 rows per request (also for set-returning
    * RPCs): five shops have ~2000 campaigns, so the result is read in ordered
    * pages — a silently truncated campaign list hid campaigns and inflated
-   * "Ngoài chiến dịch sản phẩm".
+   * "Chưa có trong danh sách chiến dịch".
    */
   private async rpc<T>(fn: string, args: Record<string, unknown>, orderBy: string): Promise<T[]> {
     const out: T[] = [];

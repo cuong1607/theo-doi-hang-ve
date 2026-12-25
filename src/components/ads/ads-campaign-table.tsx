@@ -225,7 +225,7 @@ function CampaignDetail({ row, showMargin }: { row: AdsCampaignRow; showMargin: 
               ["Lượt nhấp", formatInt(row.metrics.clicks)],
               ["CVR Broad", formatMetric("conversionRate", row.metrics.conversionRate)],
               ["Doanh số Direct", formatMetric("directRevenue", row.metrics.directRevenue)],
-              ["Đơn Direct", formatInt(row.metrics.directOrders)],
+              ["Chuyển đổi Direct", formatInt(row.metrics.directOrders)],
               ["ROAS Direct", formatMetric("directRoas", row.metrics.directRoas)],
               ...(row.roasTarget ? ([["ROAS mục tiêu (Shopee)", formatMetric("roas", row.roasTarget)]] as const) : []),
             ] as const

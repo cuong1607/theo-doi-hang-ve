@@ -22,7 +22,7 @@ type SeriesKey = "spend" | "revenue" | "directRevenue" | "orders" | "directOrder
 
 const MODES: Array<{ value: Mode; label: string }> = [
   { value: "money", label: "Chi tiêu & Doanh số" },
-  { value: "orders", label: "Đơn Broad / Direct" },
+  { value: "orders", label: "Chuyển đổi Broad / Direct" },
   { value: "clicks", label: "Lượt nhấp" },
   { value: "roas", label: "ROAS Broad" },
 ];
@@ -39,8 +39,8 @@ const SERIES: Record<SeriesKey, SeriesDef> = {
   revenue: { key: "revenue", label: "Doanh số Broad", color: "var(--metric-revenue)", kind: "area", fmt: formatVndFull },
   directRevenue: { key: "directRevenue", label: "Doanh số Direct", color: "var(--ads-accent)", kind: "line", fmt: formatVndFull },
   spend: { key: "spend", label: "Chi tiêu", color: "var(--metric-spend)", kind: "line", fmt: formatVndFull },
-  orders: { key: "orders", label: "Đơn Broad", color: "var(--metric-orders)", kind: "bar", fmt: formatInt },
-  directOrders: { key: "directOrders", label: "Đơn Direct", color: "var(--ads-accent)", kind: "line", fmt: formatInt },
+  orders: { key: "orders", label: "Chuyển đổi Broad", color: "var(--metric-orders)", kind: "bar", fmt: formatInt },
+  directOrders: { key: "directOrders", label: "Chuyển đổi Direct", color: "var(--ads-accent)", kind: "line", fmt: formatInt },
   clicks: { key: "clicks", label: "Lượt nhấp", color: "var(--metric-clicks)", kind: "bar", fmt: formatInt },
   roas: { key: "roas", label: "ROAS Broad", color: "var(--metric-roas)", kind: "area", fmt: formatRoas },
 };
@@ -108,7 +108,7 @@ function Comparison({ data }: { data: NonNullable<AdsIntradayData["sameHourYeste
   const items: Array<{ label: string; key: keyof AdsMetricValues; fmt: (v: number | null) => string }> = [
     { label: "Chi tiêu", key: "spend", fmt: formatVndFull },
     { label: "Doanh số Broad", key: "revenue", fmt: formatVndFull },
-    { label: "Đơn Broad", key: "orders", fmt: formatInt },
+    { label: "Chuyển đổi Broad", key: "orders", fmt: formatInt },
     { label: "ROAS Broad", key: "roas", fmt: formatRoas },
   ];
   return (
@@ -370,8 +370,8 @@ export function AdsIntradayChart({ data, serverNow }: { data: AdsIntradayData; s
                     ["Chi tiêu", formatVndFull(ap.metrics.spend)],
                     ["Lượt hiển thị", formatInt(ap.metrics.impressions)],
                     ["Lượt nhấp", formatInt(ap.metrics.clicks)],
-                    ["Đơn Broad", formatInt(ap.metrics.orders)],
-                    ["Đơn Direct", formatInt(ap.metrics.directOrders)],
+                    ["Chuyển đổi Broad", formatInt(ap.metrics.orders)],
+                    ["Chuyển đổi Direct", formatInt(ap.metrics.directOrders)],
                     ["Doanh số Broad", formatVndFull(ap.metrics.revenue)],
                     ["Doanh số Direct", formatVndFull(ap.metrics.directRevenue)],
                     ["ROAS Broad", formatRoas(ap.metrics.roas)],
@@ -426,8 +426,8 @@ export function AdsIntradayChart({ data, serverNow }: { data: AdsIntradayData; s
                 <th className="px-2 py-1.5 text-right font-medium">Chi tiêu</th>
                 <th className="px-2 py-1.5 text-right font-medium">Hiển thị</th>
                 <th className="px-2 py-1.5 text-right font-medium">Nhấp</th>
-                <th className="px-2 py-1.5 text-right font-medium">Đơn Broad</th>
-                <th className="px-2 py-1.5 text-right font-medium">Đơn Direct</th>
+                <th className="px-2 py-1.5 text-right font-medium">Chuyển đổi Broad</th>
+                <th className="px-2 py-1.5 text-right font-medium">Chuyển đổi Direct</th>
                 <th className="px-2 py-1.5 text-right font-medium">Doanh số Broad</th>
                 <th className="px-2 py-1.5 text-right font-medium">Doanh số Direct</th>
                 <th className="px-2 py-1.5 text-right font-medium">ROAS Broad</th>

@@ -3,7 +3,8 @@
 //
 //   ADS_SELLER_LABELS   the wording sellers know from Dịch vụ Hiển thị Shopee.
 //                       The precise definition (Broad / Direct) stays in the
-//                       tooltip: Shopee's "Doanh số" / "Đơn hàng" = BROAD.
+//                       tooltip: Shopee's "Doanh số" = BROAD. broad_order is NOT
+//                       Seller Center's "Đơn hàng": see `orders` below.
 //   buildPerformance    chart points + the comparison the cards may show.
 //
 // "Hôm nay": the KPI value stays the DAILY fact; the chart uses the shop
@@ -11,13 +12,19 @@
 // COMPLETED hours of yesterday (never a partial day vs a full one).
 // ============================================================
 import { deriveMetrics, formatAdsPercent, formatInt, formatVndFull, ADS_EMPTY, ADS_METRIC_DEFS, type AdsMetricKey } from "./metrics.ts";
-import type { AdsCampaignRow, AdsDashboardData, AdsMetricValues } from "./view-models.ts";
+import type { AdsCampaignRow, AdsDashboardData, AdsMetricValues, AdsTotals } from "./view-models.ts";
 
+/**
+ * `orders` (API broad_order) is labelled "Lượt chuyển đổi": Shopee divides by it to
+ * get cost_per_conversion, and for one full day it was well above Seller Center's
+ * "Đơn hàng" while sales and items sold were identical. Shopee's docs agree:
+ * cost per conversion = expense ÷ conversions. The API has no order count.
+ */
 export const ADS_SELLER_LABELS: Record<AdsMetricKey, string> = {
   impressions: "Số lượt xem",
   clicks: "Số lượt click",
   ctr: "Tỉ lệ click",
-  orders: "Đơn hàng",
+  orders: "Lượt chuyển đổi",
   itemsSold: "Sản phẩm đã bán",
   revenue: "Doanh số",
   spend: "Chi phí Dịch vụ Hiển thị",
@@ -26,7 +33,7 @@ export const ADS_SELLER_LABELS: Record<AdsMetricKey, string> = {
   acos: "ACOS",
   conversionRate: "Tỉ lệ chuyển đổi",
   directRevenue: "Doanh số trực tiếp",
-  directOrders: "Đơn hàng trực tiếp",
+  directOrders: "Lượt chuyển đổi trực tiếp",
   directRoas: "ROAS trực tiếp",
   directAcos: "ACOS trực tiếp",
   directConversionRate: "Tỉ lệ chuyển đổi trực tiếp",
@@ -35,6 +42,19 @@ export const ADS_SELLER_LABELS: Record<AdsMetricKey, string> = {
 /** Same 8 cards, same order as Shopee; the rest sits behind "Thêm chỉ số". */
 export const ADS_MAIN_METRICS = ["impressions", "clicks", "ctr", "orders", "itemsSold", "revenue", "spend", "roas"] as const satisfies readonly AdsMetricKey[];
 export const ADS_EXTRA_METRICS = ["cpc", "acos", "conversionRate", "directRevenue"] as const satisfies readonly AdsMetricKey[];
+
+/**
+ * The shop total covers every ad type; the campaign list only what
+ * get_product_level_campaign_id_list returns. The rest is NOT "other ad types":
+ * most of it was inside Seller Center's own product tab (checked 24/12/2026),
+ * so the wording says "not in the list" and never names a type as fact.
+ * null when there is nothing outside, or the two sources do not add up (yet).
+ */
+export function adsScopeSplit(total: AdsTotals, outside: AdsTotals | null | undefined): { listed: { spend: number; roas: number | null }; missing: { spend: number; revenue: number } } | null {
+  if (!outside || outside.spend < 1 || outside.revenue < 0 || outside.spend > total.spend) return null;
+  const spend = total.spend - outside.spend;
+  return { listed: { spend, roas: spend > 0 ? (total.revenue - outside.revenue) / spend : null }, missing: { spend: outside.spend, revenue: outside.revenue } };
+}
 
 /** At most four lines on the chart (four validated colours). */
 export const ADS_CHART_SLOTS = 4;
