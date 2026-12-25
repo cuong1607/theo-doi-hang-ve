@@ -119,6 +119,10 @@ export class SimulatedAdsProvider implements ShopeeAdsProvider {
     return this.run(ctx, "campaign_hourly_performance", input.campaignIds.length, (p) => p.getProductCampaignHourlyPerformance(ctx, input));
   }
 
+  async getShopAutoCampaignPerformance(ctx: AdsProviderContext, input: { range: AdsDateRange }) {
+    return this.shops.get(ctx.externalShopId)!.getShopAutoCampaignPerformance(ctx, input);
+  }
+
   async getItemBaseInfo(ctx: AdsProviderContext, input: { itemIds: readonly string[] }) {
     return this.run(ctx, "item_base_info", input.itemIds.length, (p) => p.getItemBaseInfo(ctx, input));
   }

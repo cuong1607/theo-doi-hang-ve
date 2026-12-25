@@ -4,7 +4,8 @@
 //   ads_campaign_read              list ids (limit 100) → settings (50 ids)
 //                                  → snapshots → upsert campaigns + product links
 //   ads_campaign_performance_read  campaign scope × ≤7-day windows × ≤50 ids
-//                                  → upsert campaign daily facts
+//                                  → upsert campaign daily facts; then the shop-level
+//                                  auto campaign (gms.ts), if the shop has one
 //   ads_shop_performance_read      ≤30-day windows → upsert SHOP daily facts
 //                                  (independent table: shop total ≠ Σ campaigns)
 //   ads_shop_hourly_read           ADS-3A.1: one date per call → shop × hour rows
@@ -57,6 +58,7 @@ import {
 import { ADS_CAMPAIGN_PAGE_SIZE, ADS_CAMPAIGN_RANGE_DAYS, ADS_ID_BATCH, ADS_ITEM_BATCH, ADS_SHOP_RANGE_DAYS, type AdsDateRange, type AdsProviderContext, type ShopeeAdsProvider } from "./provider.ts";
 import { type AdsSyncType } from "./read-only-policy.ts";
 import { sanitizeAdsPayload } from "./sanitize.ts";
+import { gmsAdvance, gmsNextRange, gmsNextWindow, isNoGmsCampaign, parseGmsCampaignPerformance, type GmsCheckpoint } from "./gms.ts";
 import { ADS_SNAPSHOT_ENTITY_TYPE } from "./types.ts";
 
 // ------------------------------------------------------------------ config (centralized)
@@ -700,6 +702,8 @@ interface PerformanceCheckpoint {
   batchIndex: number;
   /** Provider campaign ids of this job, frozen on the first slice (batches never shift between slices). */
   ids?: string[];
+  /** Shop-level auto campaign, read after the product campaigns. */
+  gms?: GmsCheckpoint;
 }
 
 /** Provider campaign id → canonical uuid for the shop (paged: PostgREST returns ≤ 1000 rows per request). */
@@ -786,6 +790,29 @@ export async function selectAdsCampaignScope(
   );
   const wanted = new Set([...byStatus, ...active]);
   return { ids: all.filter((id) => wanted.has(id)), fallback: null, unsupported };
+}
+
+/**
+ * What to read of the shop-level auto campaign (gms.ts). Shops without a
+ * refused campaign cost no call. HOT follows only a campaign that WARM / COLD /
+ * manual already found; COLD fills the missing history once.
+ */
+export async function planGmsRead(db: SupabaseClient, input: { shopId: string; scope: AdsCampaignScope; strategy: unknown; range: AdsDateRange; today: string; config: Pick<AdsSyncConfig, "initialBackfillDays"> }): Promise<GmsCheckpoint> {
+  const plan: GmsCheckpoint = { windows: [], windowIndex: 0, campaignIds: [], end: null, prev: null };
+  const { data, error } = await db.from("shopee_ads_campaigns").select("id, provider_campaign_id").eq("shop_id", input.shopId).not("performance_unsupported_at", "is", null).limit(50);
+  if (error) throw new Error(`Không đọc được chiến dịch cấp Shop: ${error.message}`);
+  const refused = (data ?? []) as Array<{ id: string; provider_campaign_id: string }>;
+  if (!refused.length) return plan;
+  const { data: first, error: firstError } = await db.from("shopee_ads_campaign_daily_performance").select("report_date").in("campaign_id", refused.map((r) => r.id)).order("report_date").limit(1);
+  if (firstError) throw new Error(`Không đọc được số liệu chiến dịch cấp Shop: ${firstError.message}`);
+  const oldest = (first as Array<{ report_date: string }> | null)?.[0]?.report_date ?? null;
+  if (input.scope === "hot" && !oldest) return plan;
+  let from = input.range.from;
+  if (input.strategy === "cold" && (!oldest || oldest > from)) {
+    const history = addDaysIso(input.today, -input.config.initialBackfillDays);
+    if (history < from) from = history;
+  }
+  return { ...plan, windows: splitAdsRange({ from, to: input.range.to }, ADS_CAMPAIGN_RANGE_DAYS), campaignIds: refused.map((r) => r.provider_campaign_id) };
 }
 
 async function storedCampaignFacts(db: SupabaseClient, campaignIds: string[], range: AdsDateRange): Promise<Map<string, StoredFact>> {
@@ -893,6 +920,46 @@ export class AdsCampaignPerformanceReadRunner implements SyncJobRunner {
       }
       cp.batchIndex = 0;
       cp.windowIndex++;
+    }
+
+    cp.gms ??= await planGmsRead(this.deps.db, { shopId: shop.id, scope: jobScope(job), strategy: job.metadata?.strategy, range, today, config });
+    const gms = cp.gms;
+    for (let next = gmsNextRange(gms); next; next = gmsNextRange(gms)) {
+      if (!budget.canSpend(1)) return continuation(budget, "more_records");
+      if (callsThisSlice >= config.batchesPerSlice) return { kind: "more", reason: "batch_limit", remaining: "more_records" };
+      callsThisSlice++;
+      let payload: ProviderPayload;
+      let read: ReturnType<typeof parseGmsCampaignPerformance>;
+      try {
+        payload = await this.deps.provider.getShopAutoCampaignPerformance(ctx, { range: next });
+        read = parseGmsCampaignPerformance(payload.raw);
+        if (!gms.campaignIds.includes(read.campaignId) || !idMap.has(read.campaignId)) throw new Error("Chiến dịch cấp Shop không có trong danh mục.");
+      } catch (err) {
+        if (err instanceof ShopeeApiError && (err.category === "auth" || err.category === "rate_limit")) throw err;
+        // the product campaigns are already stored: this part never fails the whole job
+        if (isNoGmsCampaign(err)) {
+          progress.incr("gmsNotFound", 1);
+          gmsNextWindow(gms);
+        } else {
+          failures.push({ externalId: null, reason: `Chiến dịch cấp Shop: ${err instanceof Error ? err.message : String(err)}`.slice(0, 300) });
+          progress.counters.failed++;
+          progress.meta.adsFailures = failures.slice(0, 20);
+          gms.windowIndex = gms.windows.length;
+        }
+        if ((await lease.checkpoint(progress.toPatch())).cancelRequested) return { kind: "cancelled" };
+        continue;
+      }
+      const syncedAt = now().toISOString();
+      await saveAdsSnapshot(this.deps.db, { shopId: shop.id, payload, key: `gms:${next.from}:${next.to}`, sourceMode: this.deps.provider.mode, syncedAt, latestOnly: true });
+      const { row, negative } = gmsAdvance(gms, read);
+      if (row) {
+        await upsertAdsCampaignFacts(this.deps.db, [{ shopId: shop.id, campaignId: idMap.get(read.campaignId)!, facts: row }], syncedAt);
+        progress.counters.fetched++;
+        progress.counters.updated++;
+      }
+      // Shopee restated an earlier day between the two reads: keep the stored value, the next job reads it again
+      if (negative) progress.incr("gmsNegativeDays", 1);
+      if ((await lease.checkpoint(progress.toPatch())).cancelRequested) return { kind: "cancelled" };
     }
     progress.meta.lastReportDate = range.to;
     if (isBackfillJob(job)) await markAdsBackfillCompleted(this.deps.db, shop.id, "campaign_backfill_completed_at", now());

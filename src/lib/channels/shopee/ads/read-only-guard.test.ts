@@ -105,8 +105,15 @@ test("POST read exceptions: exactly the two GMS performance reads approved on 20
     assert.throws(() => assertAdsReadOnlyRequest("POST", p), AdsWriteForbiddenError, p);
     assert.throws(() => assertAdsProbeRequest("POST", p), p);
   }
-  // only the admin probe may use them: no sync job, no provider method
-  for (const f of ["provider.ts", "sync.ts"]) assert.doesNotMatch(read(`src/lib/channels/shopee/ads/${f}`), /gms/i, f);
+  // where a POST can come from: the admin probe, and the provider's single GMS campaign read
+  for (const f of ADS_FILES.filter((f) => !/read-only-policy\.ts$/.test(f))) {
+    const src = read(f);
+    if (!/provider\.ts$/.test(f)) assert.ok(!src.includes("ADS_POST_READ_METHOD"), f);
+    if (!/(provider|probe)\.ts$/.test(f)) assert.ok(!src.includes("ADS_POST_READ_ENDPOINTS"), f);
+  }
+  const provider = read("src/lib/channels/shopee/ads/provider.ts");
+  assert.deepEqual([...provider.matchAll(/this\.getWithMethod\(ctx, ([^,]+), ([^,]+),/g)].map((m) => [m[1], m[2]]), [["\"GET\"", "apiPath"], ["ADS_POST_READ_METHOD", "ADS_POST_READ_ENDPOINTS.gms_campaign_performance"]]);
+  assert.ok(!provider.includes("gms_item_performance"), "only the campaign total is synced");
 });
 
 test("provider exposes READ methods only (get… / list…) — every implementation", () => {

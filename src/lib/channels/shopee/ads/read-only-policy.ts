@@ -64,13 +64,15 @@ export const ADS_ALLOWED_HTTP_METHODS: readonly string[] = ["GET"];
  * 2026-12-25 after the review in docs/shopee-ads-read-only-policy.md §4: both only
  * return performance figures of the shop-level "auto product selection" (GMS)
  * campaign. Adding another one needs its own review entry AND the owner's yes
- * (the guard test pins this list). Used by the admin probe only.
+ * (the guard test pins this list).
  */
 export const ADS_POST_READ_ENDPOINTS = {
   gms_campaign_performance: "/api/v2/ads/get_gms_campaign_performance",
   gms_item_performance: "/api/v2/ads/get_gms_item_performance",
 } as const;
 export const ADS_APPROVED_POST_READ_ENDPOINTS: readonly string[] = Object.values(ADS_POST_READ_ENDPOINTS);
+/** HTTP method of ADS_POST_READ_ENDPOINTS; the guard test pins every use of it. */
+export const ADS_POST_READ_METHOD = "POST";
 
 /** Path tokens that mean a write. Checked per "_"-separated token of the endpoint name. */
 export const ADS_MUTATION_TOKENS: readonly string[] = [

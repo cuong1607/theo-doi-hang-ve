@@ -13,7 +13,8 @@
 // READ-ONLY POLICY (./read-only-policy.ts): this contract exposes READ
 // methods only (get… / list…). No create / update / pause / resume / delete
 // campaign, no budget / bid / status / settings method may ever be added;
-// every request passes assertAdsReadOnlyRequest() (GET + read path) AND the
+// every request passes assertAdsReadOnlyRequest() (GET + read path; the reviewed
+// GMS read is the only POST) AND the
 // explicit ADS_READ_ENDPOINTS allowlist. Pinned by read-only-guard.test.ts.
 //
 // Verified limits (docs/shopee-ads-api.md §3.5) are enforced here so a
@@ -27,7 +28,8 @@ import { ShopeeApiError } from "../errors.ts";
 import type { ProductProviderContext, ProviderMode, ProviderPayload } from "../product-provider.ts";
 import type { ShopeeTokenSource } from "../token.ts";
 import { formatAdsDate } from "./mapper.ts";
-import { ADS_PRODUCT_READ_ENDPOINTS, ADS_READ_ENDPOINTS, assertAdsReadOnlyRequest, AdsWriteForbiddenError, type AdsReadEndpoint } from "./read-only-policy.ts";
+import { isNoGmsCampaign } from "./gms.ts";
+import { ADS_POST_READ_ENDPOINTS, ADS_POST_READ_METHOD, ADS_PRODUCT_READ_ENDPOINTS, ADS_READ_ENDPOINTS, assertAdsReadOnlyRequest, AdsWriteForbiddenError, type AdsReadEndpoint } from "./read-only-policy.ts";
 
 export type AdsProviderContext = ProductProviderContext;
 
@@ -36,6 +38,8 @@ export const ADS_CAMPAIGN_PAGE_SIZE = 100;
 export const ADS_ID_BATCH = 50;
 export const ADS_CAMPAIGN_RANGE_DAYS = 7;
 export const ADS_SHOP_RANGE_DAYS = 30;
+/** GMS total: a single day is refused by Shopee; 1 month is the shorter of its two documented limits. */
+export const ADS_GMS_RANGE_DAYS = 28;
 /** get_item_base_info: ≤ 50 item ids per call (documented limit; comma-separated id list verified in production). */
 export const ADS_ITEM_BATCH = 50;
 
@@ -61,6 +65,8 @@ export interface ShopeeAdsProvider {
   getProductCampaignHourlyPerformance(ctx: AdsProviderContext, input: { campaignIds: readonly string[]; date: string }): Promise<ProviderPayload>;
   /** ADS-3A.2 product/get_item_base_info — ≤ 50 item ids already referenced by Ads campaigns (metadata only). */
   getItemBaseInfo(ctx: AdsProviderContext, input: { itemIds: readonly string[] }): Promise<ProviderPayload>;
+  /** get_gms_campaign_performance — ONE total of the shop-level auto campaign for 2…28 days (./gms.ts). */
+  getShopAutoCampaignPerformance(ctx: AdsProviderContext, input: { range: AdsDateRange }): Promise<ProviderPayload>;
 }
 
 const DAY_MS = 86_400_000;
@@ -72,7 +78,7 @@ function rangeDays(range: AdsDateRange): number {
 }
 
 /** Refuses any request shape outside the verified limits (fail closed, before any call). */
-export function assertVerifiedAdsRequest(kind: "list" | "ids" | "campaign_range" | "shop_range" | "shop_hourly" | "campaign_hourly" | "item_ids", value: { limit?: number; ids?: readonly string[]; range?: AdsDateRange; date?: string }) {
+export function assertVerifiedAdsRequest(kind: "list" | "ids" | "campaign_range" | "shop_range" | "shop_hourly" | "campaign_hourly" | "item_ids" | "gms_range", value: { limit?: number; ids?: readonly string[]; range?: AdsDateRange; date?: string }) {
   if (kind === "list" && (!value.limit || value.limit < 1 || value.limit > ADS_CAMPAIGN_PAGE_SIZE)) throw new Error(`limit phải trong 1…${ADS_CAMPAIGN_PAGE_SIZE}.`);
   // hourly: one performance_date per call (verified shape) — a single valid day, never a range
   if (kind === "shop_hourly" || kind === "campaign_hourly") rangeDays({ from: value.date ?? "", to: value.date ?? "" });
@@ -80,6 +86,7 @@ export function assertVerifiedAdsRequest(kind: "list" | "ids" | "campaign_range"
   if (kind === "item_ids" && (!value.ids?.length || value.ids.length > ADS_ITEM_BATCH || new Set(value.ids).size !== value.ids.length)) throw new Error(`Cần 1…${ADS_ITEM_BATCH} item id khác nhau mỗi lần gọi.`);
   if (value.ids?.some((id) => !/^\d{1,20}$/.test(id))) throw new Error(kind === "item_ids" ? "item id không hợp lệ." : "campaign id không hợp lệ.");
   if (kind === "campaign_range" && rangeDays(value.range!) > ADS_CAMPAIGN_RANGE_DAYS) throw new Error(`Hiệu quả chiến dịch: tối đa ${ADS_CAMPAIGN_RANGE_DAYS} ngày mỗi lần gọi.`);
+  if (kind === "gms_range" && (rangeDays(value.range!) < 2 || rangeDays(value.range!) > ADS_GMS_RANGE_DAYS)) throw new Error(`Chiến dịch cấp Shop: cần 2…${ADS_GMS_RANGE_DAYS} ngày mỗi lần gọi.`);
   if (kind === "shop_range" && rangeDays(value.range!) > ADS_SHOP_RANGE_DAYS) throw new Error(`Hiệu quả shop: tối đa ${ADS_SHOP_RANGE_DAYS} ngày mỗi lần gọi.`);
 }
 
@@ -100,13 +107,24 @@ export class RealShopeeAdsProvider implements ShopeeAdsProvider {
   }
 
   private async getPath(ctx: AdsProviderContext, apiPath: string, query: Record<string, string | number>): Promise<ProviderPayload> {
-    assertAdsReadOnlyRequest("GET", apiPath); // read-only policy: GET + allowlisted read path, always
+    return this.getWithMethod(ctx, "GET", apiPath, query);
+  }
+
+  private async getWithMethod(ctx: AdsProviderContext, method: "GET" | typeof ADS_POST_READ_METHOD, apiPath: string, params: Record<string, string | number>): Promise<ProviderPayload> {
+    assertAdsReadOnlyRequest(method, apiPath); // read-only policy: allowlisted read path, always
     const accessToken = await this.connections.getValidAccessToken(ctx.shopId);
     try {
-      const { data, requestId } = await this.client.request({ path: apiPath, method: "GET", shop: { externalShopId: ctx.externalShopId, accessToken }, query, logShopId: ctx.shopId });
+      const { data, requestId } = await this.client.request({
+        path: apiPath,
+        method,
+        shop: { externalShopId: ctx.externalShopId, accessToken },
+        ...(method === "GET" ? { query: params } : { body: params, idempotent: true }), // a read: safe to retry
+        logShopId: ctx.shopId,
+      });
       return { apiName: apiPath, raw: data, requestId };
     } catch (err) {
-      if (err instanceof ShopeeApiError) await this.connections.recordApiFailure(ctx.shopId, err);
+      // "no such campaign" is an answer, not a connection problem
+      if (err instanceof ShopeeApiError && !isNoGmsCampaign(err)) await this.connections.recordApiFailure(ctx.shopId, err);
       throw err;
     }
   }
@@ -145,6 +163,11 @@ export class RealShopeeAdsProvider implements ShopeeAdsProvider {
     assertVerifiedAdsRequest("item_ids", { ids: input.itemIds });
     return this.getPath(ctx, ADS_PRODUCT_READ_ENDPOINTS.item_base_info, { item_id_list: input.itemIds.join(",") });
   }
+
+  async getShopAutoCampaignPerformance(ctx: AdsProviderContext, input: { range: AdsDateRange }) {
+    assertVerifiedAdsRequest("gms_range", { range: input.range });
+    return this.getWithMethod(ctx, ADS_POST_READ_METHOD, ADS_POST_READ_ENDPOINTS.gms_campaign_performance, { start_date: formatAdsDate(input.range.from), end_date: formatAdsDate(input.range.to) });
+  }
 }
 
 // ------------------------------------------------------------------ fixture (sanitized production payloads)
@@ -172,6 +195,8 @@ export interface AdsFixtureData {
   replayHourly: boolean;
   /** ADS-3A.2: item id → get_item_base_info entry (sanitized production projection, item-base-info.json). */
   items: Map<string, Obj>;
+  /** Shop-level auto campaign: report date (DD-MM-YYYY) → additive figures; absent = the shop has none (no capture exists). */
+  gms?: { campaignId: string; daily: Map<string, Record<string, number>> };
 }
 
 /** Loads the production fixtures captured by ADS-1A / 1A.1 (masked ids, real metrics). */
@@ -274,6 +299,16 @@ export class FixtureShopeeAdsProvider implements ShopeeAdsProvider {
       return out ? [out] : [];
     });
     return { apiName, requestId: "fixture", raw: envelope({ item_list }) };
+  }
+
+  async getShopAutoCampaignPerformance(_ctx: AdsProviderContext, input: { range: AdsDateRange }) {
+    assertVerifiedAdsRequest("gms_range", { range: input.range });
+    const apiName = ADS_POST_READ_ENDPOINTS.gms_campaign_performance;
+    assertAdsReadOnlyRequest(ADS_POST_READ_METHOD, apiName);
+    if (!this.data.gms) throw new ShopeeApiError({ apiPath: apiName, errorCode: "ads_error_product_gms_campaign_not_found", message: "fixture: no GMS campaign" });
+    const report: Record<string, number> = { expense: 0, broad_gmv: 0, impression: 0, clicks: 0, direct_order: 0, broad_order: 0, direct_order_amount: 0, broad_order_amount: 0 };
+    for (const d of datesOf(input.range)) for (const [k, v] of Object.entries(this.data.gms.daily.get(d) ?? {})) report[k] = (report[k] ?? 0) + v;
+    return { apiName, requestId: "fixture", raw: envelope({ campaign_id: Number(this.data.gms.campaignId), report }) };
   }
 
   async listProductLevelCampaignIds(_ctx: AdsProviderContext, input: { offset: number; limit: number }) {
@@ -391,5 +426,9 @@ export class MeteredShopeeAdsProvider implements ShopeeAdsProvider {
 
   async getItemBaseInfo(ctx: AdsProviderContext, input: { itemIds: readonly string[] }) {
     return this.meter.track(ADS_PRODUCT_READ_ENDPOINTS.item_base_info, () => this.inner.getItemBaseInfo(ctx, input));
+  }
+
+  async getShopAutoCampaignPerformance(ctx: AdsProviderContext, input: { range: AdsDateRange }) {
+    return this.meter.track(ADS_POST_READ_ENDPOINTS.gms_campaign_performance, () => this.inner.getShopAutoCampaignPerformance(ctx, input));
   }
 }

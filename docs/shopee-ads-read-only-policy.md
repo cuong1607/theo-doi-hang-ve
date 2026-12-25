@@ -52,7 +52,7 @@ A Shopee read endpoint that uses POST is listed here, with the evidence and the 
 | `/api/v2/ads/get_gms_item_performance` | Same reference: performance per item, with `offset` / `limit`. No parameter can change anything. | Owner, 2026-12-25 |
 
 Limits of this approval:
-- **Admin probe only** (`/shopee/ads/probe`, kind "Chiến dịch cấp Shop"). The provider and the sync jobs do not use them until a real payload has been checked against Seller Center.
+- **Where they are used:** the admin probe (`/shopee/ads/probe`, kind "Chiến dịch cấp Shop") uses both. The provider and the sync jobs use only `get_gms_campaign_performance`, since 2026-12-25, after one shop's day read by the probe equalled Seller Center. The guard test pins both places.
 - It is not "cho phép sửa campaign". `create_gms_*`, `edit_gms_*` and every other write stay refused, with any method.
 
 ## 5. Report requirement

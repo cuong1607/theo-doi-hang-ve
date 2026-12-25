@@ -318,9 +318,9 @@ Both hourly endpoints of section 3 are now read by the queue worker, with the sh
 See [shopee-ads-hourly.md](shopee-ads-hourly.md).
 
 <a id="gms"></a>
-## GMS: shop-level "auto product selection" campaigns (docs only, NOT called yet)
+## GMS: shop-level "auto product selection" campaigns
 
-Source: Shopee Open Platform reference, read 2026-12-25. Nothing here is verified with a real payload.
+Source: Shopee Open Platform reference, read 2026-12-25. Checked the same day with the admin probe: for one shop, spend, sales, views, conversions and ROAS of one day (difference of two ranges) equal Seller Center. Not checked: `direct_*` fields, the maximum range.
 
 | Endpoint | Method | Returns |
 |---|---|---|
@@ -331,4 +331,4 @@ Source: Shopee Open Platform reference, read 2026-12-25. Nothing here is verifie
 - **No single day:** `start_date = end_date` is an error (`error_same_start_end_dates`). A day has to be the difference of two ranges with the same start.
 - Range: the parameter text says 3 months, the error table says 1 month. Earliest: 6 months ago.
 - `direct_gmv` is not in the report; budget, target ROAS and status have no read endpoint.
-- Both are reads sent as POST; approved for the admin probe only, see [shopee-ads-read-only-policy.md](shopee-ads-read-only-policy.md) §4. The `create_gms_*` / `edit_gms_*` endpoints stay forbidden.
+- Both are reads sent as POST, approved in [shopee-ads-read-only-policy.md](shopee-ads-read-only-policy.md) §4. The `create_gms_*` / `edit_gms_*` endpoints stay forbidden.

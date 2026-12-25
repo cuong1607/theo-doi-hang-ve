@@ -97,6 +97,12 @@ ADS-3A.1 renumbered the priorities (WARM 4 → 6, metadata 5 → 7, COLD 6 → 8
 - **Rejected ids:**
   - When Shopee answers "invalid product ads campaign ids- X", X is dropped and the same batch is re-read.
   - X is stored in `performance_unsupported_at` and excluded from later scopes (`campaignScope.unsupported`).
+- **Shop-level auto campaign (`ads/gms.ts`):** X is normally Shopee's "Chiến dịch Tự Động Chọn Sản phẩm (cấp độ Shop)". The same job reads it after the product campaigns:
+  - Day D = total(base … D) − total(base … D−1), both from the same base. A window of n days costs n + 1 calls: HOT 2, WARM 4, COLD 10.
+  - Shops without a refused campaign cost no call. HOT starts after WARM, COLD or "Làm mới" has found the campaign. The first COLD also fills the last 30 days.
+  - The answer is stored only when its `campaign_id` is one of the refused ids.
+  - A negative difference is not stored (`stats.gmsNegativeDays`); the next job reads that day again.
+  - "No such campaign" is not an error. Any other failure makes the job partial; the product campaigns stay stored.
 - **Backfill markers:** a failed backfill is retried at the next WARM slot, for the missing type only, until it finishes. A HOT success does not count as a backfill.
 
 ## Accuracy

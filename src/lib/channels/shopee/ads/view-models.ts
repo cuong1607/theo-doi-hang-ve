@@ -114,6 +114,8 @@ export interface AdsCampaignRow {
   shopName: string;
   type: AdsCampaignType;
   status: AdsCampaignStatus;
+  /** Shopee's shop-level auto campaign (gms.ts): no direct sales figure, no hourly numbers, products chosen by Shopee. */
+  shopLevel?: boolean;
   /** Raw provider values (real data) — kept for display / audit, never mapped away. */
   provider?: { status: string; adType: string | null; biddingMethod: string | null; placement: string | null; campaignId: string };
   /** Shopee roas_target (auto bidding); null / 0 → "—" (meaning of 0 unknown). */

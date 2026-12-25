@@ -88,6 +88,9 @@ export const ADS_SYNC_LABELS: Record<(typeof ADS_SYNC_TYPES)[number], string> = 
   ads_product_enrichment_read: "Thông tin sản phẩm",
 };
 
+/** Seller Center's name of the shop-level auto campaign. */
+export const ADS_SHOP_LEVEL_NAME = "Chiến dịch Tự Động Chọn Sản phẩm (cấp độ Shop)";
+
 const NO_SHOP = "00000000-0000-0000-0000-000000000000";
 /** PostgREST max_rows (supabase/config.toml and the cloud default). */
 const RPC_PAGE = 1000;
@@ -191,6 +194,13 @@ export class RealAdsDashboardSource implements AdsDashboardSource {
     }
   }
 
+  /** Campaigns the product reports refuse; the ones that still have numbers are shop-level (gms.ts). */
+  private async refusedCampaigns(shopIds: string[]): Promise<Array<{ id: string }>> {
+    const { data, error } = await this.db.from("shopee_ads_campaigns").select("id").in("shop_id", shopIds.length ? shopIds : [NO_SHOP]).not("performance_unsupported_at", "is", null).limit(RPC_PAGE);
+    if (error) throw new AdsDataUnavailableError(error);
+    return (data ?? []) as Array<{ id: string }>;
+  }
+
   async load(input: AdsFilters): Promise<AdsDashboardData> {
     const now = this.now();
     const { data: shopData, error: shopError } = await this.db.from("shops").select("id, shop_name, region, timezone").eq("channel", "shopee").eq("data_source", "live").eq("is_active", true).order("shop_name");
@@ -224,17 +234,18 @@ export class RealAdsDashboardSource implements AdsDashboardSource {
         return [];
       }
     };
-    const [curDaily, prevDaily, campaignAgg, prevCampaignAgg, sameHours] = (await mapWithConcurrency<() => Promise<unknown[]>, unknown[]>(
+    const [curDaily, prevDaily, campaignAgg, prevCampaignAgg, sameHours, refused] = (await mapWithConcurrency<() => Promise<unknown[]>, unknown[]>(
       [
         () => this.rpc<ShopDailyRow>("ads_dashboard_shop_daily", { p_shop_ids: shopIds, p_from: filters.from, p_to: filters.to }, "report_date"),
         () => this.rpc<ShopDailyRow>("ads_dashboard_shop_daily", { p_shop_ids: shopIds, p_from: prevRange.from, p_to: prevRange.to }, "report_date"),
         () => this.rpc<CampaignAggRow>("ads_dashboard_campaigns", { p_shop_ids: shopIds, p_from: filters.from, p_to: filters.to }, "campaign_id"),
         () => (comparable ? this.rpc<CampaignAggRow>("ads_dashboard_campaigns", { p_shop_ids: shopIds, p_from: prevRange.from, p_to: prevRange.to }, "campaign_id") : Promise.resolve([])),
         sameHoursRead,
+        () => this.refusedCampaigns(shopIds),
       ],
       3,
       (read) => read(),
-    )) as [ShopDailyRow[], ShopDailyRow[], CampaignAggRow[], CampaignAggRow[], AdsCampaignSameHoursRow[]];
+    )) as [ShopDailyRow[], ShopDailyRow[], CampaignAggRow[], CampaignAggRow[], AdsCampaignSameHoursRow[], Array<{ id: string }>];
 
     // ---- overview + trend: SHOP-LEVEL facts only
     const current = deriveMetrics(totalsOf(curDaily));
@@ -284,6 +295,7 @@ export class RealAdsDashboardSource implements AdsDashboardSource {
       }
     }
     // ADS-3A.2.1: pure string derivation per row — no extra query
+    const refusedIds = new Set(refused.map((r) => r.id));
     const thumbTn = getAdsSyncConfig().productThumbnailTnEnabled;
     const allRows: AdsCampaignRow[] = campaignAgg.map((c) => {
       const metrics = deriveMetrics(totalsOf([c]));
@@ -294,9 +306,11 @@ export class RealAdsDashboardSource implements AdsDashboardSource {
       const items = c.item_ids ?? [];
       const meta = new Map((c.products ?? []).map((p) => [String(p.i), p]));
       const dailyByDate = new Map(daily.map((d) => [d.d, d]));
+      const shopLevel = refusedIds.has(c.campaign_id) && daily.length > 0;
       return {
         id: c.campaign_id,
-        name: c.campaign_name ?? `Chiến dịch #${c.provider_campaign_id}`,
+        shopLevel,
+        name: shopLevel ? ADS_SHOP_LEVEL_NAME : (c.campaign_name ?? `Chiến dịch #${c.provider_campaign_id}`),
         shopId: c.shop_id,
         shopName: shopName.get(c.shop_id) ?? c.shop_id,
         type: mapAdsCampaignType(c.provider_bidding_method, c.provider_placement),

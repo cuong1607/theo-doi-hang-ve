@@ -46,6 +46,7 @@ function productStatusLabel(p: AdsAdvertisedProduct): string | null {
 
 /** The row's display product: verified metadata only (fixture / pending rows keep the campaign name). */
 function displayProduct(r: AdsCampaignRow): { name: string; product: AdsAdvertisedProduct | null } {
+  if (r.shopLevel) return { name: r.name, product: null }; // Shopee picks the products: none of them stands for the campaign
   const product = r.topProducts[0] ?? null;
   return { name: product?.enrichment === "enriched" ? product.name : r.name, product };
 }
@@ -131,11 +132,15 @@ function MiniTrend({ points }: { points: AdsCampaignRow["trend"] }) {
   );
 }
 
+/** The shop-level campaign can advertise the whole shop. */
+const MAX_DETAIL_PRODUCTS = 10;
+
 const SAME_HOUR_METRICS = ["spend", "revenue", "orders", "roas", "impressions", "clicks"] as const satisfies readonly AdsMetricKey[];
 
 /** Today vs the same completed hours of yesterday, for this campaign. */
 function SameHours({ row }: { row: AdsCampaignRow }) {
   const c = row.sameHours?.compare;
+  if (row.shopLevel) return <p className="text-xs text-muted-foreground lg:col-span-3">Shopee không cung cấp số theo giờ cho chiến dịch cấp Shop.</p>;
   if (!c) return <p className="text-xs text-muted-foreground lg:col-span-3">Chưa đủ số liệu theo giờ để so hôm nay với hôm qua.</p>;
   const revenueDelta = adsDeltaPercent(c.today.revenue, c.yesterday.revenue);
   return (
@@ -224,9 +229,9 @@ function CampaignDetail({ row, showMargin }: { row: AdsCampaignRow; showMargin: 
               ["Hiển thị", formatInt(row.metrics.impressions)],
               ["Lượt nhấp", formatInt(row.metrics.clicks)],
               ["CVR Broad", formatMetric("conversionRate", row.metrics.conversionRate)],
-              ["Doanh số Direct", formatMetric("directRevenue", row.metrics.directRevenue)],
+              ["Doanh số Direct", row.shopLevel ? "—" : formatMetric("directRevenue", row.metrics.directRevenue)],
               ["Chuyển đổi Direct", formatInt(row.metrics.directOrders)],
-              ["ROAS Direct", formatMetric("directRoas", row.metrics.directRoas)],
+              ["ROAS Direct", row.shopLevel ? "—" : formatMetric("directRoas", row.metrics.directRoas)],
               ...(row.roasTarget ? ([["ROAS mục tiêu (Shopee)", formatMetric("roas", row.roasTarget)]] as const) : []),
             ] as const
           ).map(([k, v]) => (
@@ -241,7 +246,7 @@ function CampaignDetail({ row, showMargin }: { row: AdsCampaignRow; showMargin: 
         <p className="text-xs font-medium text-muted-foreground">Sản phẩm được quảng cáo</p>
         <ul className="space-y-1.5">
           {row.topProducts.length === 0 && <li className="text-xs text-muted-foreground">—</li>}
-          {row.topProducts.map((p) => {
+          {row.topProducts.slice(0, MAX_DETAIL_PRODUCTS).map((p) => {
             const status = productStatusLabel(p);
             return (
               <li key={p.itemId ?? p.name} data-product={p.itemId} data-enrichment={p.enrichment} className="flex items-center gap-2.5 rounded-lg border border-ads-border bg-card px-2.5 py-1.5 text-xs">
@@ -275,8 +280,9 @@ function CampaignDetail({ row, showMargin }: { row: AdsCampaignRow; showMargin: 
               </li>
             );
           })}
+          {row.topProducts.length > MAX_DETAIL_PRODUCTS ? <li className="text-xs text-muted-foreground">và {row.topProducts.length - MAX_DETAIL_PRODUCTS} sản phẩm khác</li> : null}
         </ul>
-        {row.topProducts[0]?.enrichment === "enriched" && row.topProducts[0].name !== row.name ? (
+        {!row.shopLevel && row.topProducts[0]?.enrichment === "enriched" && row.topProducts[0].name !== row.name ? (
           <p className="text-[11px] text-muted-foreground">
             Tên chiến dịch: <span className="text-foreground">{row.name}</span>
           </p>
@@ -384,7 +390,7 @@ export function AdsCampaignTable({
                 const isOpen = open.has(r.id);
                 const detailId = `${id}-${r.id}`;
                 const shown = displayProduct(r);
-                const extraProducts = r.topProducts.length - 1;
+                const extraProducts = r.topProducts.length - (r.shopLevel ? 0 : 1);
                 const cmp = rowComparison(r, preset);
                 const revenueDelta = cmp ? adsDeltaPercent(cmp.current.revenue, cmp.previous.revenue) : null;
                 const end = endLabel(r.endAt);
@@ -408,7 +414,7 @@ export function AdsCampaignTable({
                           <div className="min-w-0 space-y-0.5">
                             <p className="line-clamp-2 leading-5 font-semibold" title={shown.name === r.name ? r.name : `${shown.name}\nChiến dịch: ${r.name}`}>
                               <span data-slot="campaign-name">{shown.name}</span>
-                              {extraProducts > 0 ? <span className="ml-1.5 rounded-sm bg-muted px-1.5 text-[11px] font-normal text-muted-foreground">+{extraProducts} SP</span> : null}
+                              {extraProducts > 0 ? <span className="ml-1.5 rounded-sm bg-muted px-1.5 text-[11px] font-normal text-muted-foreground">{r.shopLevel ? "" : "+"}{extraProducts} SP</span> : null}
                             </p>
                             <p className="truncate text-xs text-muted-foreground" title={`${r.shopName} · ${TYPE_LABEL[r.type]}${shown.product?.sku ? ` · SKU ${shown.product.sku}` : ""}`}>
                               {r.shopName} · {TYPE_LABEL[r.type]}
