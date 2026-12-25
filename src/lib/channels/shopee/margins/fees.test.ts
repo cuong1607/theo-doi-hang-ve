@@ -12,7 +12,7 @@ import type { SliceInput } from "../../core/sync-runner.ts";
 import { ShopeeApiError } from "../errors.ts";
 import type { ShopeeFlags } from "../config.ts";
 import { feeLinesOf, minimalPayout, minimalPayouts, orderDateOf, parseReleasedOrders, split, type FeeLine, type MinimalPayout } from "./fee-lines.ts";
-import { assertFeeReadRequest, FEE_READ_ENDPOINTS, isRefusedRequest, type FeeReader } from "./fee-reader.ts";
+import { assertFeeReadRequest, FEE_READ_ENDPOINTS, isRefusedRequest, RealFeeReader, type FeeReader } from "./fee-reader.ts";
 import { dueFeeSlot, OrderFeesReadRunner, runFeeSchedulerTick } from "./fee-sync.ts";
 import { readSaleworkCosts } from "./salework-orders.ts";
 import { loadCostCoverage } from "./store.ts";
@@ -76,10 +76,21 @@ test("released orders, order dates and splitting", () => {
   assert.deepEqual(split(-7, [0, 0]).reduce((a, b) => a + b), -7);
 });
 
-test("GET only, three paths", () => {
-  for (const p of Object.values(FEE_READ_ENDPOINTS)) assertFeeReadRequest("GET", p);
-  assert.throws(() => assertFeeReadRequest("POST", FEE_READ_ENDPOINTS.batch));
-  assert.throws(() => assertFeeReadRequest("GET", "/api/v2/order/get_order_detail"));
+test("three read paths only, each with its own method", () => {
+  const { list, batch, detail } = FEE_READ_ENDPOINTS;
+  for (const [m, p] of [["GET", list], ["POST", batch], ["GET", detail]]) assertFeeReadRequest(m, p);
+  for (const [m, p] of [["POST", list], ["GET", batch], ["POST", detail], ["GET", "/api/v2/order/get_order_detail"], ["POST", "/api/v2/ads/edit_manual_product_ads"], ["POST", `${batch}/`]]) assert.throws(() => assertFeeReadRequest(m, p), `${m} ${p}`);
+});
+
+test("batch read: order list in the body, buyer data dropped", async () => {
+  const sent: Array<Record<string, unknown>> = [];
+  const entry = { escrow_detail: { order_sn: "A", buyer_user_name: "someone", order_income: { escrow_amount: 1, items: [] } } };
+  const client = { request: async (o: Record<string, unknown>) => (sent.push(o), { data: { response: [entry] } }) };
+  const reader = new RealFeeReader({ client, connections: { getValidAccessToken: async () => "t", recordApiFailure: async () => {} } } as unknown as ConstructorParameters<typeof RealFeeReader>[0]);
+  const got = await reader.payouts({ shopId: "s", externalShopId: "1" }, ["A", "B"]);
+  assert.deepEqual([sent[0].method, sent[0].path, sent[0].body, sent[0].query], ["POST", FEE_READ_ENDPOINTS.batch, { order_sn_list: ["A", "B"] }, undefined]);
+  assert.equal(got[0].order_sn, "A");
+  assert.ok(!JSON.stringify(got).includes("someone"));
 });
 
 // ---------------------------------------------------------------- job

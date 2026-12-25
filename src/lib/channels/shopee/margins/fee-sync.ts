@@ -21,7 +21,8 @@ const DAY_S = 86_400;
 export const FEE_BACKFILL_DAYS = 44;
 const WINDOW_S = 7 * DAY_S;
 const OVERLAP_S = 3600;
-const CALLS_PER_SLICE = 4;
+/** With the time limit of a background slice (8 seconds) whichever comes first. */
+const CALLS_PER_SLICE = 8;
 /** One order per call is slow: a few side by side when the batch read does not work. */
 const SINGLE_CONCURRENCY = 3;
 const SINGLE_PER_SLICE = 12;
@@ -36,8 +37,9 @@ interface FeeCheckpoint {
   page: number;
   pages: number;
   pending: ReleasedOrder[];
-  /** false once Shopee refused the batch read in this job. */
-  batch: boolean;
+  /** false once Shopee refused the batch read in this job. Absent in a job begun before the
+   *  batch read worked: tried again there. */
+  batchRead?: boolean;
 }
 
 export class OrderFeesReadRunner implements SyncJobRunner {
@@ -50,13 +52,13 @@ export class OrderFeesReadRunner implements SyncJobRunner {
   private async read(ctx: FeeContext, cp: FeeCheckpoint, orders: ReleasedOrder[]): Promise<MinimalPayout[]> {
     const { reader } = this.deps;
     let got: MinimalPayout[] = [];
-    if (cp.batch) {
+    if (cp.batchRead !== false) {
       try {
         got = await reader.payouts(ctx, orders.map((o) => o.orderSn));
       } catch (err) {
         if (!isRefusedRequest(err)) throw err;
       }
-      if (got.length * 2 < orders.length) cp.batch = false;
+      if (got.length * 2 < orders.length) cp.batchRead = false;
     }
     const have = new Set(got.map((p) => p.order_sn));
     const one = await mapWithConcurrency(orders.filter((o) => !have.has(o.orderSn)), SINGLE_CONCURRENCY, async (o) => {
@@ -89,7 +91,7 @@ export class OrderFeesReadRunner implements SyncJobRunner {
       const to = Math.floor(now().getTime() / 1000);
       const oldest = to - FEE_BACKFILL_DAYS * DAY_S;
       const from = s.synced_to ? Math.max(oldest, Math.floor(Date.parse(s.synced_to) / 1000) - OVERLAP_S) : oldest;
-      progress.checkpoint = { windows: splitTimeWindows(from, to, WINDOW_S), window: 0, page: 1, pages: 0, pending: [], batch: true };
+      progress.checkpoint = { windows: splitTimeWindows(from, to, WINDOW_S), window: 0, page: 1, pages: 0, pending: [] };
       if ((await lease.checkpoint(progress.toPatch())).cancelRequested) return { kind: "cancelled" };
     }
     const cp = progress.checkpoint;
@@ -97,18 +99,18 @@ export class OrderFeesReadRunner implements SyncJobRunner {
     let singles = 0;
 
     while (cp.pending.length > 0 || cp.window < cp.windows.length) {
-      const size = cp.batch ? FEE_BATCH_SIZE : SINGLE_CONCURRENCY;
-      const need = cp.pending.length > 0 && !cp.batch ? Math.min(size, cp.pending.length) : 1;
+      const size = cp.batchRead !== false ? FEE_BATCH_SIZE : SINGLE_CONCURRENCY;
+      const need = cp.pending.length > 0 && cp.batchRead === false ? Math.min(size, cp.pending.length) : 1;
       const remaining = cp.pending.length > 0 ? "more_details" : "more_pages";
       if (!budget.canSpend(need)) return continuation(budget, remaining);
       if (calls >= CALLS_PER_SLICE || singles >= SINGLE_PER_SLICE) return { kind: "more", reason: "batch_limit", remaining };
 
       if (cp.pending.length > 0) {
         const orders = cp.pending.slice(0, size);
-        const wasBatch = cp.batch;
+        const wasBatch = cp.batchRead !== false;
         const payouts = new Map((await this.read(ctx, cp, orders)).map((p) => [p.order_sn, p]));
         if (wasBatch) calls++;
-        if (!cp.batch) singles += orders.length;
+        if (cp.batchRead === false) singles += orders.length;
         const rows: FeeLine[] = [];
         for (const o of orders) {
           const payout = payouts.get(o.orderSn);
@@ -143,7 +145,7 @@ export class OrderFeesReadRunner implements SyncJobRunner {
 
     const failures = progress.failureCount;
     const listed = Number(progress.stats.ordersListed ?? 0);
-    progress.meta.batchRead = cp.batch;
+    progress.meta.batchRead = cp.batchRead !== false;
     // some orders can stay unreadable for ever: only a broken run is read again
     if (failures * 20 > listed) throw new Error(`Không đọc được phí của ${failures}/${listed} đơn: ${progress.failures[0]?.reason ?? ""}`.slice(0, 300));
     const { error: refreshError } = await db.rpc("refresh_shopee_fee_margins", { p_shop_id: ctx.shopId, p_today: shopToday(now(), "Asia/Ho_Chi_Minh") });

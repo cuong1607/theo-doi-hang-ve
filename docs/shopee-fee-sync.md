@@ -5,13 +5,13 @@ ghép với giá vốn theo mã hàng, rồi tính lại lãi từng sản phẩ
 
 ## Lời gọi tới Shopee
 
-Chỉ `GET`, ba đường dẫn, kiểm tra trước mỗi lần gọi (`fee-reader.ts`):
+Chỉ đọc, ba đường dẫn, mỗi đường dẫn một kiểu gọi, kiểm tra trước mỗi lần gọi (`fee-reader.ts`):
 
 | Đường dẫn | Dùng để | Tình trạng |
 | --- | --- | --- |
-| `/api/v2/payment/get_escrow_list` | danh sách đơn đã trả tiền, 100 đơn một trang | theo tài liệu, chưa chạy thật |
-| `/api/v2/payment/get_escrow_detail_batch` | phí của 20 đơn một lần | theo tài liệu là `GET`, chưa chạy thật |
-| `/api/v2/payment/get_escrow_detail` | phí của một đơn | từng chạy trên production |
+| `/api/v2/payment/get_escrow_list` | danh sách đơn đã trả tiền, 100 đơn một trang | `GET`, đã chạy trên production (12/2026) |
+| `/api/v2/payment/get_escrow_detail_batch` | phí của 20 đơn một lần | `POST` với danh sách đơn trong nội dung gửi, vẫn là lệnh đọc; bị từ chối thì đọc từng đơn |
+| `/api/v2/payment/get_escrow_detail` | phí của một đơn | `GET`, đã chạy trên production |
 
 Shopee từ chối cách đọc 20 đơn thì lượt đó tự chuyển sang đọc từng đơn. Tên khách, mã số thuế,
 cách thanh toán bị bỏ ngay khi nhận, không lưu và không ghi log.
